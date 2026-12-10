@@ -1,0 +1,78 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useState } from 'react';
+import { compareTrend, filterRows, formatAgg, groupBy, isSmallSample, periodRange, previousPeriodAnchor, summarize, type Period } from '../domain/stats';
+import type { ShotEntry, ShotLocation, ShotType } from '../domain/types';
+import { getSettings } from '../db/repo/settings';
+import { DEFAULT_SETTINGS } from '../domain/types';
+import { useDb } from './context';
+import { StatCard } from './StatCard';
+
+export function StatsScreen(props: { date: string; setDate: (d: string) => void }) {
+  const db = useDb();
+  const [period, setPeriod] = useState<Period>('week');
+  const [from, to] = periodRange(period, props.date);
+  const [pFrom, pTo] = periodRange(period, previousPeriodAnchor(period, props.date));
+  const settings = useLiveQuery(() => getSettings(db), [], DEFAULT_SETTINGS);
+  const rows = useLiveQuery(() => db.shotEntries.where('date').between(pFrom, to, true, true).toArray(), [pFrom, to], [] as ShotEntry[]);
+  const locations = useLiveQuery(() => db.shotLocations.toArray(), [], [] as ShotLocation[]);
+  const types = useLiveQuery(() => db.shotTypes.toArray(), [], [] as ShotType[]);
+  const th = settings.smallSampleThreshold;
+  const cur = summarize(rows, 'practice', from, to);
+  const prev = summarize(rows, 'practice', pFrom, pTo);
+  const tr = (a: keyof typeof cur) => compareTrend(cur[a] as never, prev[a] as never, settings.trendMinAttempts);
+  const inPeriod = filterRows(rows, { context: 'practice', from, to });
+  const byLoc = [...groupBy(inPeriod, (r) => r.locationId)].sort((a, b) => b[1].attempts - a[1].attempts);
+  const byType = [...groupBy(inPeriod, (r) => r.shotTypeId)].sort((a, b) => b[1].attempts - a[1].attempts);
+  const name = (list: { id: string; name: string }[], id: string) => (id === '(none)' ? 'Not specified' : (list.find((x) => x.id === id)?.name ?? 'Unknown'));
+
+  return (
+    <section className="screen" aria-labelledby="stats-h">
+      <h1 id="stats-h">Shooting stats</h1>
+      <p className="muted">Practice only (games are kept separate). Percent = total makes ÷ total attempts.</p>
+      <div className="seg" role="radiogroup" aria-label="Period">
+        {(['day', 'week', 'month'] as const).map((p) => (
+          <button key={p} type="button" role="radio" aria-checked={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)} data-testid={`period-${p}`}>
+            {p[0]!.toUpperCase() + p.slice(1)}
+          </button>
+        ))}
+      </div>
+      <label className="field inline">
+        <span>Including date</span>
+        <input type="date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} />
+      </label>
+      <p className="muted" data-testid="period-range">{from === to ? from : `${from} → ${to}`}</p>
+      <div className="stat-grid" data-testid="stat-grid">
+        <StatCard label="FG% (no FTs)" agg={cur.fg} threshold={th} trend={tr('fg')} testId="stat-fg" />
+        <StatCard label="3PT" agg={cur.three} threshold={th} trend={tr('three')} testId="stat-three" />
+        <StatCard label="Mid-range" agg={cur.mid} threshold={th} trend={tr('mid')} testId="stat-mid" />
+        <StatCard label="Finishing" agg={cur.finishing} threshold={th} trend={tr('finishing')} testId="stat-finishing" />
+        <StatCard label="Free throws" agg={cur.ft} threshold={th} trend={tr('ft')} testId="stat-ft" />
+        <StatCard label="Finishing — contested" agg={cur.finishingContested} threshold={th} testId="stat-fin-contested" />
+        <StatCard label="Finishing — open" agg={cur.finishingOpen} threshold={th} testId="stat-fin-open" />
+        <div className="stat-card volume" data-testid="stat-volume">
+          <div className="stat-label">All shots (volume)</div>
+          <div className="stat-value num">{cur.allShotsVolume.attempts}</div>
+          <div className="stat-sub">attempts incl. FTs · {cur.allShotsVolume.makes} made</div>
+        </div>
+      </div>
+      <h2>By spot</h2>
+      <Table rows={byLoc.map(([id, a]) => [name(locations, id), a])} th={th} testId="by-location" />
+      <h2>By shot type</h2>
+      <Table rows={byType.map(([id, a]) => [name(types, id), a])} th={th} testId="by-type" />
+    </section>
+  );
+}
+
+function Table(props: { rows: [string, ReturnType<typeof summarize>['fg']][]; th: number; testId: string }) {
+  if (!props.rows.length) return <p className="empty" data-testid={`${props.testId}-empty`}>No data for this period.</p>;
+  return (
+    <table className="tbl" data-testid={props.testId}>
+      <thead><tr><th>Name</th><th>Result</th></tr></thead>
+      <tbody>
+        {props.rows.map(([n, a]) => (
+          <tr key={n}><td>{n}</td><td className="num">{formatAgg(a)}{isSmallSample(a, props.th) && <span className="tag">small</span>}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

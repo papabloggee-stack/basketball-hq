@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-b/
+coverage/
+test-results/
+playwright-report/
+.e2e-profiles/
+*.local
+# Never commit real data or backups
+basketball-hq-backup_*.json
+*.backup.json
