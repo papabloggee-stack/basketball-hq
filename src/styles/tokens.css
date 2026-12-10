@@ -33,22 +33,23 @@
   --color-cat-game: #5EA1FF;
   --color-cat-strength: #A3E635;
   --color-cat-film: #A78BFA;
-  --color-cat-recovery: #2DD4BF;
+  --color-cat-recovery: #F472B6;
   --color-cat-school: #9AA3B2;
   --color-series-current: #FF9F1C;
   --color-series-compare: #9494A0;
   --color-series-alt: #5EA1FF;
   --color-scrim: #000000;
-  --color-heat-1: #352718;
-  --color-heat-1-text: #FFFFFF;
-  --color-heat-2: #5A3E18;
-  --color-heat-2-text: #FFFFFF;
-  --color-heat-3: #8E5C1A;
-  --color-heat-3-text: #FFFFFF;
-  --color-heat-4: #C77E1B;
-  --color-heat-4-text: #0B0B0D;
-  --color-heat-5: #FF9F1C;
-  --color-heat-5-text: #0B0B0D;
+  --color-perf-high: #2DD4A7;
+  --color-perf-mid: #FFB020;
+  --color-perf-low: #FF5A36;
+  --color-perf-high-text: #06130F;
+  --color-perf-mid-text: #1A1000;
+  --color-perf-low-text: #1A0400;
+  --color-perf-none-border: #8A8A96;
+  --color-perf-small-fill: #26262C;
+  --color-perf-small-hatch: #4A4A55;
+  --color-perf-small-ring: #9A9AA6;
+  --color-perf-small-text: #F5F5F6;
   /* Fonts */
   --font-display: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -140,18 +141,18 @@
   --type-stat-input-transform: none;
   /* Spacing (4px base) */
   --space-0: 0px;
-  --space-1: 2px;
-  --space-2: 4px;
-  --space-3: 8px;
-  --space-4: 12px;
-  --space-5: 16px;
-  --space-6: 20px;
-  --space-7: 24px;
-  --space-8: 32px;
-  --space-9: 40px;
-  --space-10: 48px;
-  --space-11: 64px;
-  --space-12: 80px;
+  --space-half: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --space-10: 64px;
+  --space-11: 80px;
   /* Radius */
   --radius-xs: 6px;
   --radius-sm: 10px;
@@ -197,6 +198,27 @@
   --z-sheet: 30;
   --z-modal: 40;
   --z-toast: 50;
+  /* ---- Aliases matching FORGE's ARCHITECTURE.md §5.4 naming ---- */
+  --color-bg: var(--color-bg-canvas);
+  --color-surface: var(--color-bg-surface);
+  --color-text: var(--color-text-primary);
+  --color-warn: var(--color-accent);
+  --font-sans: var(--font-body);
+  --tap-min: var(--size-hit-min);
+  --motion-fast: var(--dur-fast);
+  --motion-base: var(--dur-base);
+  --elevation-1: var(--shadow-1);
+  --elevation-2: var(--shadow-2);
+  --elevation-3: var(--shadow-3);
+  --elevation-4: var(--shadow-4);
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 22px;
+  --font-size-2xl: 30px;
+  --font-size-3xl: 44px;
+  --font-size-4xl: 64px;
 }
 
 /* Court mode: high-contrast theme for bright gyms / outdoor glare. Apply with <html data-theme="court"> */
@@ -213,11 +235,6 @@
   --color-text-tertiary: #B4B4BF;
   --color-accent-subtle: #35260F;
   --color-accent-border: #A36A12;
-  --color-heat-1: #302212;
-  --color-heat-2: #563914;
-  --color-heat-3: #8B5916;
-  --color-heat-4: #C57C19;
-  --color-heat-5: #FF9F1C;
   --size-hit-log: 64px;
 }
 

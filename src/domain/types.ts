@@ -70,7 +70,38 @@ export interface AppSettings {
   lastBackupAt: IsoTimestamp | null;
   timeFormat: '24h' | '12h';
   seedVersion: number;
+  /** Vibrate briefly on every MAKE/MISS tap (if the device supports it). Default ON. */
+  vibration: boolean;
+  /**
+   * Default shots per set for quick sessions, per category (no drill yet).
+   * Drill-level defaults live on the drill/drill entry (targetAttempts) from milestone M6.
+   */
+  setSizeByCategory: Record<ShotCategory, number>;
+  /** Performance colour bands (percent), editable later in Settings. */
+  perfThresholds: PerfThresholds;
 }
+
+export type PerfThresholds = Record<'workout' | 'game', Record<ShotCategory, { low_below: number; high_from: number }>>;
+
+/** From design/tokens.json → perfThresholdsDefault (APEX benchmarks via PIXEL). */
+export const DEFAULT_PERF_THRESHOLDS: PerfThresholds = {
+  workout: {
+    three: { low_below: 35, high_from: 50 },
+    mid: { low_below: 40, high_from: 55 },
+    finishing: { low_below: 65, high_from: 80 },
+    ft: { low_below: 60, high_from: 75 },
+  },
+  game: {
+    three: { low_below: 25, high_from: 33 },
+    mid: { low_below: 30, high_from: 40 },
+    finishing: { low_below: 45, high_from: 60 },
+    ft: { low_below: 55, high_from: 70 },
+  },
+};
+
+export const MIN_SET_SIZE = 1;
+export const MAX_SET_SIZE = 200;
+export const SET_SIZE_PRESETS = [5, 10, 15, 20] as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   smallSampleThreshold: 20,
@@ -79,6 +110,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastBackupAt: null,
   timeFormat: '24h',
   seedVersion: 0,
+  vibration: true,
+  setSizeByCategory: { three: 10, mid: 10, finishing: 10, ft: 10 },
+  perfThresholds: DEFAULT_PERF_THRESHOLDS,
 };
 
 export interface SettingsRow {

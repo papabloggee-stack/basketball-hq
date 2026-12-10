@@ -23,7 +23,8 @@ export async function logSet(
   await page.getByTestId('log-save').click();
 }
 
-export async function addSetAndWait(page: Page, o: Parameters<typeof logSet>[1]) {
+/** delta = expected change in entry rows (0 when the set merges into an existing same-spot entry). */
+export async function addSetAndWait(page: Page, o: Parameters<typeof logSet>[1], delta = 1) {
   await page.getByTestId('tab-log').click();
   if (o.date) await page.getByTestId('log-date').fill(o.date);
   const date = await page.getByTestId('log-date').inputValue();
@@ -32,7 +33,7 @@ export async function addSetAndWait(page: Page, o: Parameters<typeof logSet>[1])
   await logSet(page, { ...o, date: undefined });
   await expect(page.getByTestId('log-error')).toHaveCount(0);
   await waitSaved(page);
-  await expect(page.getByTestId('entry')).toHaveCount(before + 1);
+  await expect(page.getByTestId('entry')).toHaveCount(before + delta);
 }
 
 /** Wait until a service worker controls the page (needed for offline/update tests). */

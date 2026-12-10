@@ -10,35 +10,47 @@ import { LogScreen } from './LogScreen';
 import { SaveErrorBanner, SaveStatus } from './SaveStatus';
 import { StatsScreen } from './StatsScreen';
 import { CourtScreen } from './CourtScreen';
+import { ScheduleScreen } from './ScheduleScreen';
+import { TrackerScreen } from './TrackerScreen';
+import { TrainScreen } from './TrainScreen';
+import { WorkoutBuilder } from './WorkoutBuilder';
 
-type Tab = 'log' | 'court' | 'stats' | 'data';
+type Tab = 'schedule' | 'train' | 'log' | 'court' | 'stats' | 'data';
 const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'schedule', label: 'Schedule', icon: '▦' },
+  { id: 'train', label: 'Train', icon: '◎' },
   { id: 'log', label: 'Log', icon: '＋' },
   { id: 'court', label: 'Court', icon: '◠' },
   { id: 'stats', label: 'Stats', icon: '▤' },
   { id: 'data', label: 'Data', icon: '⛁' },
 ];
 
-function tabFromHash(): Tab {
-  const h = location.hash.replace(/^#\/?/, '');
-  return (TABS.find((t) => t.id === h)?.id ?? 'log') as Tab;
+/** Routes: #/<tab>, #/train/workout/<id>, #/track, #/track/<drillEntryId>. Default tab stays Log so existing links work. */
+function routeFromHash(): { tab: Tab; sub: string[] } {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (parts[0] === 'track') return { tab: 'train', sub: parts };
+  const tab = (TABS.find((t) => t.id === parts[0])?.id ?? 'log') as Tab;
+  return { tab, sub: parts.slice(1) };
 }
 
 export function App({ db }: { db: BhqDb }) {
-  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const [route, setRoute] = useState(routeFromHash);
+  const tab = route.tab;
   const [date, setDate] = useState(todayLocal());
   const [preset, setPreset] = useState<{ category: ShotCategory; locationId: string } | null>(null);
   const [dbGone, setDbGone] = useState(false);
   const upd = useAppUpdate();
 
   useEffect(() => {
-    const onHash = () => setTab(tabFromHash());
+    const onHash = () => setRoute(routeFromHash());
     const onGone = () => setDbGone(true);
     window.addEventListener('hashchange', onHash);
     window.addEventListener('bhq-db-versionchange', onGone);
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('bhq-db-versionchange', onGone); };
   }, []);
-  const go = (t: Tab) => { location.hash = `/${t}`; setTab(t); window.scrollTo(0, 0); };
+  const nav = (path: string) => { location.hash = path; setRoute(routeFromHash()); window.scrollTo(0, 0); };
+  const go = (t: Tab) => nav(`/${t}`);
+  const sub = route.sub;
 
   return (
     <DbContext.Provider value={db}>
@@ -58,6 +70,10 @@ export function App({ db }: { db: BhqDb }) {
       <SaveErrorBanner />
       <main>
         <ErrorBoundary db={db}>
+          {tab === 'schedule' && <ScheduleScreen date={date} setDate={setDate} go={nav} />}
+          {tab === 'train' && sub[0] === 'track' && <TrackerScreen drillEntryId={sub[1]} date={date} setDate={setDate} />}
+          {tab === 'train' && sub[0] === 'workout' && sub[1] && <WorkoutBuilder templateId={sub[1]} back={() => nav('/train')} />}
+          {tab === 'train' && !sub[0] && <TrainScreen go={nav} />}
           {tab === 'log' && <LogScreen date={date} setDate={setDate} preset={preset} />}
           {tab === 'court' && <CourtScreen date={date} setDate={setDate} onLogSpot={(category, locationId) => { setPreset({ category, locationId }); go('log'); }} />}
           {tab === 'stats' && <StatsScreen date={date} setDate={setDate} />}

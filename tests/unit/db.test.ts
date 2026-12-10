@@ -88,6 +88,7 @@ describe('seeding (APEX defaults, editable)', () => {
     expect(rc.x).toBeGreaterThan(50);
     expect(lc.x).toBeLessThan(50);
     expect(LOCATION_SEEDS.find((l) => l.id === 'sys-loc-3-top')!.y).toBeGreaterThan(rc.y);
+    expect(LOCATION_SEEDS.find((l) => l.id === 'sys-loc-3-right-wing')!.x).toBeGreaterThan(50);
   });
   it('custom locations validate coordinates and names', async () => {
     const { db, tracker } = await freshDb();
