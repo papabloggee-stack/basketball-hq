@@ -4,7 +4,7 @@ import { openApp, waitSaved } from './helpers';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 test('build, edit, reorder, duplicate, delete drills; schedule; edit a past instance; survives reload', async ({ page }) => {
-  await openApp(page, '/train');
+  await openApp(page, '/train/workouts');
   await expect(page.getByTestId('workouts-empty')).toBeVisible(); // nothing hardcoded
   await page.getByTestId('add-workout').click();
   await page.getByTestId('builder-name').fill('Shooting day');
@@ -81,6 +81,7 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   await expect(bh2.getByTestId('stat-rpe')).toHaveValue('8');
   // template not changed by instance edit
   await page.getByTestId('tab-train').click();
+  await page.getByTestId('train-workouts').click();
   await page.getByTestId('edit-workout').click();
   await expect(page.getByTestId('builder-tree')).toContainText('Ballhandling');
   await expect(page.getByTestId('builder-tree')).not.toContainText('Two-ball');

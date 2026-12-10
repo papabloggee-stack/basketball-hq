@@ -1,6 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
-import { onCourt, performanceBand, spotStats, type SpotStat } from '../domain/court';
+import { spotState, spotStats, type SpotStat } from '../domain/court';
+import { Court, Legend } from './TrackerScreen';
+import { Glyph } from './perf';
 import { aggregate, filterRows, formatPct, isSmallSample, periodRange, type Period } from '../domain/stats';
 import { CATEGORY_LABEL, DEFAULT_SETTINGS, type ShotCategory, type ShotEntry, type ShotLocation } from '../domain/types';
 import { validateCounts } from '../domain/validation';
@@ -46,7 +48,7 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
 
   return (
     <section className="screen" aria-labelledby="court-h">
-      <h1 id="court-h">Shot chart</h1>
+      <h2 id="court-h" className="sr-only">Shot chart</h2>
       <div className="seg" role="radiogroup" aria-label="Shot category">
         {VIEWS.map((v) => (
           <button key={v.id} type="button" role="radio" aria-checked={view === v.id} className={view === v.id ? 'on' : ''} onClick={() => setView(v.id)} data-testid={`court-view-${v.id}`}>{v.label}</button>
@@ -72,14 +74,18 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
         </div>
       </div>
 
-      <Court spots={spots} threshold={th} onTap={(s) => {
+      <div className="card court-card">
+      <Court dense spots={spots} selected={null} threshold={th} thresholds={settings.perfThresholds} onSelect={(id) => {
+        const s = spots.find((x) => x.location.id === id);
+        if (!s) return;
         const el = inputs.current.get(s.location.id);
         if (el && !el.disabled) { el.scrollIntoView({ block: 'center' }); el.focus(); } else props.onLogSpot(s.category, s.location.id);
       }} />
-      <p className="muted court-orient" data-testid="court-orientation">Shooter’s view · hoop at top · your right = screen right</p>
+      </div>
+      <p className="meta court-orient" data-testid="court-orientation">Shooter’s view · hoop at top · your right = screen right. Grey hatched = under {th} shots (a hint, not proof). Dashed empty ring = no data.</p>
       <Legend />
 
-      <table className="tbl spot-table" data-testid="spot-table">
+      <div className="card table-card"><table className="tbl spot-table" data-testid="spot-table">
         <thead><tr><th>Spot</th><th>Made</th><th>Att.</th><th>%</th></tr></thead>
         <tbody>
           {spots.map((s) => (
@@ -87,65 +93,10 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
               register={(el) => { if (el) inputs.current.set(s.location.id, el); else inputs.current.delete(s.location.id); }} />
           ))}
         </tbody>
-      </table>
+      </table></div>
       {!editable && <p className="muted">Week and month totals are read-only here. Edit single days, or individual sets in Log.</p>}
-      <p className="muted">Colours: proposed ranges per category (pending APEX). Spots and positions are editable in Data → Spots &amp; shot types.</p>
+      <p className="meta">Colour bands per shot type are editable later in Settings. Spots and positions are editable in More → Data &amp; backup → Spots &amp; shot types.</p>
     </section>
-  );
-}
-
-function Court(props: { spots: SpotStat[]; threshold: number; onTap: (s: SpotStat) => void }) {
-  const R = 6;
-  return (
-    <svg className="court" viewBox="-4 -4 108 102" role="img" aria-label="Half-court shot chart, hoop at top" data-testid="court-svg">
-      <rect x="0" y="0" width="100" height="94" className="court-floor" />
-      {/* lane, free-throw circle, restricted area, backboard, rim */}
-      <rect x="34" y="0" width="32" height="38" className="court-line" />
-      <path d="M38 38 A12 12 0 0 0 62 38" className="court-line" />
-      <path d="M38 38 A12 12 0 0 1 62 38" className="court-line dashed" />
-      <path d="M42 10.5 A8 8 0 0 0 58 10.5" className="court-line" />
-      <line x1="44" y1="8" x2="56" y2="8" className="court-line strong" />
-      <circle cx="50" cy="10.5" r="1.5" className="court-rim" />
-      {/* 3-point line: straight corners + arc (radius 23.75 ft) */}
-      <path d="M6 0 L6 28.4 A47.5 47.5 0 0 0 94 28.4 L94 0" className="court-line" />
-      {/* half-court line + centre circle */}
-      <path d="M38 94 A12 12 0 0 1 62 94" className="court-line" />
-      <text x="96" y="4" className="court-side" textAnchor="end">RIGHT</text>
-      <text x="4" y="4" className="court-side" textAnchor="start">LEFT</text>
-      {props.spots.filter((s) => onCourt(s.location)).map((s) => {
-        const band = performanceBand(s.category, s.agg.pct);
-        const small = isSmallSample(s.agg, props.threshold);
-        const x = s.location.courtX!, y = s.location.courtY!;
-        const label = s.agg.pct === null ? `${s.location.name}: no data` : `${s.location.name}: ${formatPct(s.agg.pct, 0)}, ${s.agg.makes} of ${s.agg.attempts}${small ? ', small sample' : ''}`;
-        return (
-          <g key={s.location.id} className={`spot ${band ?? 'none'} ${small ? 'small' : ''}`} transform={`translate(${x} ${y})`} role="button" tabIndex={0} aria-label={label}
-            onClick={() => props.onTap(s)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && props.onTap(s)} data-testid={`spot-${s.location.id}`} data-band={band ?? 'none'}>
-            {small && <circle r={R + 1.6} className="spot-small-ring" />}
-            <circle r={R} className="spot-circle" />
-            {s.agg.pct === null ? (
-              <text y="1.3" className="spot-pct" textAnchor="middle">—</text>
-            ) : (
-              <>
-                <text y="-0.4" className="spot-pct" textAnchor="middle">{formatPct(s.agg.pct, 0)}</text>
-                <text y="3.4" className="spot-ma" textAnchor="middle">{s.agg.makes}/{s.agg.attempts}</text>
-              </>
-            )}
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-function Legend() {
-  return (
-    <div className="legend" aria-label="Legend">
-      <span><i className="sw high" />High</span>
-      <span><i className="sw mid" />Medium</span>
-      <span><i className="sw low" />Low</span>
-      <span><i className="sw none" />No data (—)</span>
-      <span><i className="sw small" />Under 20 attempts</span>
-    </div>
   );
 }
 
@@ -177,13 +128,14 @@ function SpotRow(props: { s: SpotStat; th: number; editable: boolean; date: stri
     } catch (e) { setErr(friendlyMessage(e)); }
   };
   const small = isSmallSample(s.agg, props.th);
+  const st = spotState(s.category, s.agg, { smallSample: props.th });
   return (
     <>
       <tr data-testid={`row-${s.location.id}`}>
         <td>{s.location.name}{s.location.deletedAt ? ' (archived)' : ''}<div className="muted">{CATEGORY_LABEL[s.category]}{props.rows.length > 1 ? ` · ${props.rows.length} sets` : ''}</div></td>
         <td>{canEdit ? <input ref={props.register} aria-label={`${s.location.name} made`} inputMode="numeric" className="num cell" value={m} onChange={(e) => setM(e.target.value)} onBlur={commit} data-testid={`made-${s.location.id}`} /> : <span className="num">{props.rows.length ? s.agg.makes : '—'}</span>}</td>
         <td>{canEdit ? <input aria-label={`${s.location.name} attempts`} inputMode="numeric" className="num cell" value={a} onChange={(e) => setA(e.target.value)} onBlur={commit} data-testid={`att-${s.location.id}`} /> : <span className="num">{props.rows.length ? s.agg.attempts : '—'}</span>}</td>
-        <td className="num" data-testid={`pct-${s.location.id}`}>{formatPct(s.agg.pct, 0)}{small && <span className="tag">small</span>}</td>
+        <td className={`num pct st-${st}`} data-testid={`pct-${s.location.id}`}>{st !== 'none' && st !== 'small' && <Glyph band={st} />}{formatPct(s.agg.pct, 0)}{small && <span className="tag">small</span>}</td>
       </tr>
       {err && <tr><td colSpan={4} className="error" role="alert" data-testid={`err-${s.location.id}`}>{err} (not saved)</td></tr>}
     </>

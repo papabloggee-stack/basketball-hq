@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { canonicalJson } from '../../src/backup/format';
-import { addSetAndWait, openApp } from './helpers';
+import { addSetAndWait, openApp, go } from './helpers';
 
 async function exportJson(page: Page, path: string) {
-  await page.getByTestId('tab-data').click();
+  await go(page, '/more/data');
   const dl = page.waitForEvent('download');
   await page.getByTestId('export-json').click();
   const d = await dl;
@@ -15,7 +15,7 @@ async function exportJson(page: Page, path: string) {
 }
 
 async function restore(page: Page, path: string) {
-  await page.getByTestId('tab-data').click();
+  await go(page, '/more/data');
   await page.getByTestId('restore-file').setInputFiles(path);
   await expect(page.getByTestId('restore-preview')).toBeVisible();
   await expect(page.getByTestId('restore-apply')).toBeDisabled();
@@ -50,7 +50,7 @@ test.describe('Gate A — backup & restore', () => {
     await expect(page.getByTestId('entries-empty')).toBeVisible(); // really empty
 
     await restore(page, p1);
-    await page.getByTestId('tab-log').click();
+    await go(page, '/log');
     await page.getByTestId('log-date').fill('2026-12-08');
     await expect(page.getByTestId('entry')).toHaveCount(2);
 
@@ -67,7 +67,7 @@ test.describe('Gate A — backup & restore', () => {
 
     const ctx2 = await browser.newContext({ ...test.info().project.use, baseURL: 'http://localhost:4173' });
     const page2 = await ctx2.newPage();
-    await openApp(page2, '/data');
+    await openApp(page2, '/more/data');
 
     // tampered: change one number -> checksum mismatch, nothing changes
     const tampered = info.outputPath('tampered.json');
@@ -85,7 +85,7 @@ test.describe('Gate A — backup & restore', () => {
     await restore(page2, p1);
     const b2 = await exportJson(page2, info.outputPath('backup-new-phone.json'));
     expect(b2.checksum.value).toBe(b1.checksum.value);
-    await page2.getByTestId('tab-stats').click();
+    await go(page2, '/stats/summary');
     await page2.getByTestId('period-week').click();
     await page2.locator('input[type=date]').fill('2026-12-08');
     await expect(page2.getByTestId('stat-ft')).toContainText('85.0%');
@@ -95,7 +95,7 @@ test.describe('Gate A — backup & restore', () => {
 
   test('CSV export of shooting stats downloads with correct rows', async ({ page }, info) => {
     await seedData(page);
-    await page.getByTestId('tab-data').click();
+    await go(page, '/more/data');
     const dl = page.waitForEvent('download');
     await page.getByTestId('export-csv').click();
     const p = info.outputPath('shots.csv');

@@ -1,93 +1,164 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { BhqDb } from '../db/db';
 import { todayLocal } from '../domain/dates';
 import type { ShotCategory } from '../domain/types';
 import { useAppUpdate } from '../pwa/useUpdate';
 import { DbContext } from './context';
+import { CourtScreen } from './CourtScreen';
 import { DataScreen } from './DataScreen';
 import { ErrorBoundary } from './ErrorBoundary';
+import { HomeScreen } from './HomeScreen';
+import { ArrowLeft, CalendarDays, ChartColumn, Dumbbell, Ellipsis, House, Plus } from './icons';
 import { LogScreen } from './LogScreen';
+import { LogSheet } from './LogSheet';
+import { MoreScreen, SettingsScreen } from './MoreScreen';
 import { SaveErrorBanner, SaveStatus } from './SaveStatus';
-import { StatsScreen } from './StatsScreen';
-import { CourtScreen } from './CourtScreen';
 import { ScheduleScreen } from './ScheduleScreen';
+import { StatsScreen } from './StatsScreen';
 import { TrackerScreen } from './TrackerScreen';
 import { TrainScreen } from './TrainScreen';
 import { WorkoutBuilder } from './WorkoutBuilder';
+import { getCourtMode, setCourtMode } from './settingsHooks';
 
-type Tab = 'schedule' | 'train' | 'log' | 'court' | 'stats' | 'data';
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'schedule', label: 'Schedule', icon: '▦' },
-  { id: 'train', label: 'Train', icon: '◎' },
-  { id: 'log', label: 'Log', icon: '＋' },
-  { id: 'court', label: 'Court', icon: '◠' },
-  { id: 'stats', label: 'Stats', icon: '▤' },
-  { id: 'data', label: 'Data', icon: '⛁' },
+type Tab = 'home' | 'schedule' | 'train' | 'stats' | 'more';
+const TABS: { id: Tab; label: string; Icon: typeof House }[] = [
+  { id: 'home', label: 'Home', Icon: House },
+  { id: 'schedule', label: 'Schedule', Icon: CalendarDays },
+  { id: 'train', label: 'Train', Icon: Dumbbell },
+  { id: 'stats', label: 'Stats', Icon: ChartColumn },
+  { id: 'more', label: 'More', Icon: Ellipsis },
 ];
 
-/** Routes: #/<tab>, #/train/workout/<id>, #/track, #/track/<drillEntryId>. Default tab stays Log so existing links work. */
-function routeFromHash(): { tab: Tab; sub: string[] } {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (parts[0] === 'track') return { tab: 'train', sub: parts };
-  const tab = (TABS.find((t) => t.id === parts[0])?.id ?? 'log') as Tab;
-  return { tab, sub: parts.slice(1) };
+/**
+ * Hash routes (DESIGN-SPEC §8):
+ *  #/ home · #/schedule · #/train[/today|/workouts|/drills] · #/train/workout/<id> (builder)
+ *  #/track[/<drillEntryId>] (full-screen tracker) · #/stats[/summary] (shooting court | summary)
+ *  #/more · #/more/data · #/more/settings · #/log (manual entry & corrections)
+ *  Legacy aliases kept so old links work: #/court → #/stats, #/data → #/more/data.
+ */
+export interface Route { tab: Tab; parts: string[] }
+export function parseRoute(hash: string): Route {
+  let parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (parts[0] === 'court') parts = ['stats'];
+  if (parts[0] === 'data') parts = ['more', 'data'];
+  const head = parts[0] ?? 'home';
+  if (head === 'track') return { tab: 'train', parts };
+  if (head === 'log') return { tab: 'more', parts };
+  const tab = (TABS.find((t) => t.id === head)?.id ?? 'home') as Tab;
+  return { tab, parts: [tab, ...parts.slice(1)] };
 }
 
 export function App({ db }: { db: BhqDb }) {
-  const [route, setRoute] = useState(routeFromHash);
-  const tab = route.tab;
+  const [route, setRoute] = useState(() => parseRoute(location.hash));
   const [date, setDate] = useState(todayLocal());
   const [preset, setPreset] = useState<{ category: ShotCategory; locationId: string } | null>(null);
   const [dbGone, setDbGone] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const upd = useAppUpdate();
+  useEffect(() => { setCourtMode(getCourtMode()); }, []);
 
   useEffect(() => {
-    const onHash = () => setRoute(routeFromHash());
+    const onHash = () => setRoute(parseRoute(location.hash));
     const onGone = () => setDbGone(true);
     window.addEventListener('hashchange', onHash);
     window.addEventListener('bhq-db-versionchange', onGone);
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('bhq-db-versionchange', onGone); };
   }, []);
-  const nav = (path: string) => { location.hash = path; setRoute(routeFromHash()); window.scrollTo(0, 0); };
-  const go = (t: Tab) => nav(`/${t}`);
-  const sub = route.sub;
+  const nav = (path: string) => { location.hash = path; setRoute(parseRoute(location.hash)); window.scrollTo(0, 0); };
+
+  const p = route.parts;
+  const fullScreen = p[0] === 'track' || (p[0] === 'train' && p[1] === 'workout') || p[0] === 'log' || (p[0] === 'more' && !!p[1]);
+  const showFab = !fullScreen && route.tab !== 'more';
+  let title = '';
+  let back: (() => void) | null = null;
+  let screen: ReactNode = null;
+
+  if (p[0] === 'track') {
+    title = p[1] ? 'Workout' : 'Quick shot set'; back = () => history.length > 1 ? history.back() : nav('/train');
+    screen = <TrackerScreen drillEntryId={p[1]} date={date} setDate={setDate} />;
+  } else if (p[0] === 'log') {
+    title = 'Log & correct'; back = () => nav('/more');
+    screen = <LogScreen date={date} setDate={setDate} preset={preset} />;
+  } else if (route.tab === 'home') {
+    screen = <HomeScreen go={nav} openLog={() => setLogOpen(true)} />;
+  } else if (route.tab === 'schedule') {
+    title = 'Schedule'; screen = <ScheduleScreen date={date} setDate={setDate} go={nav} />;
+  } else if (route.tab === 'train') {
+    if (p[1] === 'workout' && p[2]) { title = 'Workout builder'; back = () => nav('/train/workouts'); screen = <WorkoutBuilder templateId={p[2]} back={() => nav('/train/workouts')} />; }
+    else { title = 'Train'; screen = <TrainScreen go={nav} section={(p[1] as 'today' | 'workouts' | 'drills') ?? 'today'} />; }
+  } else if (route.tab === 'stats') {
+    title = 'Stats';
+    screen = p[1] === 'summary'
+      ? <StatsTabs go={nav} active="summary"><StatsScreen date={date} setDate={setDate} /></StatsTabs>
+      : <StatsTabs go={nav} active="shooting"><CourtScreen date={date} setDate={setDate} onLogSpot={(category, locationId) => { setPreset({ category, locationId }); nav('/log'); }} /></StatsTabs>;
+  } else if (route.tab === 'more') {
+    if (p[1] === 'data') { title = 'Data & backup'; back = () => nav('/more'); screen = <DataScreen checkForUpdate={upd.checkForUpdate} />; }
+    else if (p[1] === 'settings') { title = 'Settings'; back = () => nav('/more'); screen = <SettingsScreen go={nav} />; }
+    else { title = 'More'; screen = <MoreScreen go={nav} />; }
+  }
 
   return (
     <DbContext.Provider value={db}>
-      <header className="topbar">
-        <div className="brand">Basketball HQ</div>
-        <SaveStatus />
-      </header>
-      <div className="placeholder-banner" data-testid="placeholder-banner">PLACEHOLDER UI — foundation build, final design pending PIXEL</div>
-      {upd.needRefresh && (
-        <div className="banner info" role="status" data-testid="update-banner">
-          A new version is ready. Your data is kept.
-          <button type="button" className="primary sm" onClick={upd.applyUpdate} data-testid="update-apply">Update now</button>
-          <button type="button" className="ghost" onClick={upd.dismiss}>Later</button>
-        </div>
-      )}
-      {dbGone && <div className="banner danger" role="alert">The app was updated in another tab. Reload to continue (your data is safe).<button type="button" className="ghost" onClick={() => location.reload()}>Reload</button></div>}
-      <SaveErrorBanner />
-      <main>
-        <ErrorBoundary db={db}>
-          {tab === 'schedule' && <ScheduleScreen date={date} setDate={setDate} go={nav} />}
-          {tab === 'train' && sub[0] === 'track' && <TrackerScreen drillEntryId={sub[1]} date={date} setDate={setDate} />}
-          {tab === 'train' && sub[0] === 'workout' && sub[1] && <WorkoutBuilder templateId={sub[1]} back={() => nav('/train')} />}
-          {tab === 'train' && !sub[0] && <TrainScreen go={nav} />}
-          {tab === 'log' && <LogScreen date={date} setDate={setDate} preset={preset} />}
-          {tab === 'court' && <CourtScreen date={date} setDate={setDate} onLogSpot={(category, locationId) => { setPreset({ category, locationId }); go('log'); }} />}
-          {tab === 'stats' && <StatsScreen date={date} setDate={setDate} />}
-          {tab === 'data' && <DataScreen checkForUpdate={upd.checkForUpdate} />}
-        </ErrorBoundary>
-      </main>
-      <nav className="tabbar" aria-label="Main">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.id)} data-testid={`tab-${t.id}`}>
-            <span aria-hidden="true" className="ti">{t.icon}</span>
-            <span>{t.label}</span>
-          </button>
-        ))}
-      </nav>
+      <div className={`shell ${fullScreen ? 'full' : ''} ${showFab ? 'has-fab' : ''}`} data-testid="app-shell" data-route={p.join('/')}>
+        <header className="topbar">
+          {back && <button type="button" className="icon-btn" aria-label="Back" onClick={back} data-testid="back"><ArrowLeft size={24} aria-hidden="true" /></button>}
+          {title ? <h1 className="topbar-title">{title}</h1> : <Wordmark />}
+          <SaveStatus onClick={() => nav('/more/data')} />
+        </header>
+        {upd.needRefresh && (
+          <div className="banner info" role="status" data-testid="update-banner">
+            <span>A new version is ready. Your data is kept.</span>
+            <div className="banner-actions">
+              <button type="button" className="btn primary sm" onClick={upd.applyUpdate} data-testid="update-apply">Update now</button>
+              <button type="button" className="btn ghost sm" onClick={upd.dismiss}>Later</button>
+            </div>
+          </div>
+        )}
+        {dbGone && <div className="banner danger" role="alert"><span>The app was updated in another tab. Reload to continue (your data is safe).</span><button type="button" className="btn ghost sm" onClick={() => location.reload()}>Reload</button></div>}
+        <SaveErrorBanner />
+        <main>
+          <ErrorBoundary db={db}>{screen}</ErrorBoundary>
+        </main>
+        {showFab && (
+          <button type="button" className="fab" onClick={() => setLogOpen(true)} data-testid="fab-log"><Plus size={24} aria-hidden="true" /> Log</button>
+        )}
+        {!fullScreen && (
+          <nav className="tabbar" aria-label="Main">
+            {TABS.map(({ id, label, Icon }) => (
+              <button key={id} type="button" className={route.tab === id ? 'on' : ''} aria-current={route.tab === id ? 'page' : undefined} onClick={() => nav(id === 'home' ? '/' : `/${id}`)} data-testid={`tab-${id}`}>
+                <Icon size={24} aria-hidden="true" strokeWidth={1.9} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+        {logOpen && <LogSheet onClose={() => setLogOpen(false)} go={(r) => { setLogOpen(false); nav(r); }} />}
+      </div>
     </DbContext.Provider>
+  );
+}
+
+function StatsTabs(props: { go: (r: string) => void; active: 'shooting' | 'summary'; children: ReactNode }) {
+  return (
+    <>
+      <div className="screen">
+        <div className="seg" role="tablist" aria-label="Stats views">
+          <button type="button" role="tab" aria-selected={props.active === 'shooting'} className={props.active === 'shooting' ? 'on' : ''} onClick={() => props.go('/stats')} data-testid="stats-shooting">Shooting</button>
+          <button type="button" role="tab" aria-selected={props.active === 'summary'} className={props.active === 'summary' ? 'on' : ''} onClick={() => props.go('/stats/summary')} data-testid="stats-summary">Summary</button>
+        </div>
+      </div>
+      {props.children}
+    </>
+  );
+}
+
+export function Wordmark() {
+  return (
+    <div className="wordmark" aria-label="Basketball HQ">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true" className="ball">
+        <circle cx="12" cy="12" r="10" /><path d="M2 12h20" /><path d="M12 2v20" /><path d="M5 4.9c2.6 2.2 3.9 4.6 3.9 7.1s-1.3 4.9-3.9 7.1" /><path d="M19 4.9c-2.6 2.2-3.9 4.6-3.9 7.1s1.3 4.9 3.9 7.1" />
+      </svg>
+      <span>BASKETBALL <b>HQ</b></span>
+    </div>
   );
 }

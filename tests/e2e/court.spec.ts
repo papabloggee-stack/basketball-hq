@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addSetAndWait, openApp, waitSaved } from './helpers';
+import { addSetAndWait, openApp, waitSaved, go } from './helpers';
 
 test.describe('Half-court shot chart (built after Gate A)', () => {
   test('spots show % and makes/attempts, no-data is distinct, orientation correct, table edits save', async ({ page }, info) => {
@@ -24,7 +24,7 @@ test.describe('Half-court shot chart (built after Gate A)', () => {
     await expect(rc).toContainText('40%');
     await expect(rc).toContainText('4/10');
     await expect(rc).toHaveAttribute('data-band', 'mid'); // 3PT workout bands (APEX): <35 low, 35–49 mid, ≥50 high
-    await expect(rc.locator('.spot-small-ring')).toHaveCount(1); // 10 < 20 attempts
+    await expect(rc).toHaveAttribute('data-state', 'small'); // 10 < 20 attempts: grey hatch, no colour rating (PIXEL v1.1)
 
     // a 0/5 spot is a real 0% (low), not the same as no data
     await page.getByTestId('made-sys-loc-3-left-wing').fill('0');
@@ -58,11 +58,11 @@ test.describe('Half-court shot chart (built after Gate A)', () => {
     await addSetAndWait(page, { cat: 'mid', loc: 'Left elbow', makes: '3', attempts: '10' });
     await addSetAndWait(page, { cat: 'mid', loc: 'Left elbow', makes: '6', attempts: '10' }, 0);
     await expect(page.getByTestId('entry')).toContainText('45.0%'); // 9/20 merged
-    await page.getByTestId('tab-court').click();
+    await go(page, '/court');
     await page.getByTestId('court-view-mid').click();
     await expect(page.getByTestId('spot-sys-loc-mid-left-elbow')).toContainText('9/20');
     await expect(page.getByTestId('spot-sys-loc-mid-left-elbow')).toHaveAttribute('data-band', 'mid'); // 45%: mid band 40–54
-    await expect(page.getByTestId('spot-sys-loc-mid-left-elbow').locator('.spot-small-ring')).toHaveCount(0);
+    await expect(page.getByTestId('spot-sys-loc-mid-left-elbow')).toHaveAttribute('data-state', 'mid'); // 20 attempts = reliable
     await page.getByTestId('court-view-fg').click();
     await expect(page.getByTestId('court-pct')).toHaveText('45.0%');
   });

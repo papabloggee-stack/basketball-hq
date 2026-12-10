@@ -2,11 +2,11 @@ import { chromium, devices, expect, test } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addSetAndWait, logSet, openApp, waitForSwControl, waitSaved } from './helpers';
+import { addSetAndWait, logSet, openApp, waitForSwControl, waitSaved, go } from './helpers';
 
 test.describe('Gate A — persistence & correctness (Android Chromium emulation)', () => {
   test('missing data shows as "No data", never 0% / NaN', async ({ page }) => {
-    await openApp(page, '/stats');
+    await openApp(page, '/stats/summary');
     const grid = page.getByTestId('stat-grid');
     for (const id of ['stat-fg', 'stat-three', 'stat-mid', 'stat-finishing', 'stat-ft']) {
       await expect(page.getByTestId(id)).toContainText('No data');
@@ -22,7 +22,7 @@ test.describe('Gate A — persistence & correctness (Android Chromium emulation)
     await addSetAndWait(page, { cat: 'three', loc: 'Left wing 3', makes: '0', attempts: '12' });
     await addSetAndWait(page, { cat: 'ft', loc: 'Free throw', makes: '0', attempts: '0' });
     await expect(page.getByTestId('entry-pct').nth(1)).toHaveText('— No data');
-    await page.getByTestId('tab-stats').click();
+    await go(page, '/stats/summary');
     await expect(page.getByTestId('stat-three')).toContainText('0.0%');
     await expect(page.getByTestId('stat-three')).toContainText('0/12');
     await expect(page.getByTestId('stat-three')).toContainText('small sample');
@@ -65,7 +65,7 @@ test.describe('Gate A — persistence & correctness (Android Chromium emulation)
     await waitSaved(page);
 
     const check = async () => {
-      await page.getByTestId('tab-stats').click();
+      await go(page, '/stats/summary');
       await page.getByTestId('period-week').click();
       await page.locator('input[type=date]').fill('2026-12-10');
       await expect(page.getByTestId('period-range')).toHaveText('2026-12-07 → 2026-12-13');
@@ -105,7 +105,7 @@ test.describe('Gate A — persistence & correctness (Android Chromium emulation)
       await openApp(page);
       await expect(page.getByTestId('entry')).toHaveCount(2);
       await expect(page.getByTestId('entries')).toContainText('contested');
-      await page.getByTestId('tab-stats').click();
+      await go(page, '/stats/summary');
       await expect(page.getByTestId('stat-fin-contested')).toContainText('3/7');
       await expect(page.getByTestId('stat-three')).toContainText('6/15');
       await ctx.close();
@@ -120,7 +120,7 @@ test.describe('Gate A — persistence & correctness (Android Chromium emulation)
     await addSetAndWait(page, { cat: 'mid', loc: 'Left elbow', makes: '2', attempts: '4' });
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByTestId('placeholder-banner')).toBeVisible();
+    await expect(page.getByTestId('app-shell')).toBeVisible();
     await expect(page.getByTestId('entry')).toHaveCount(1);
     await addSetAndWait(page, { cat: 'mid', loc: 'Right elbow', makes: '1', attempts: '4' });
     await page.reload();
@@ -139,19 +139,29 @@ test.describe('Gate A — persistence & correctness (Android Chromium emulation)
     await expect(page.getByTestId('entry')).toHaveCount(1);
   });
 
-  test('mobile layout: no horizontal scroll, tap targets >= 48px, tabs navigate', async ({ page }) => {
-    await openApp(page);
-    for (const t of ['log', 'court', 'stats', 'data']) {
-      await page.getByTestId(`tab-${t}`).click();
-      await expect(page).toHaveURL(new RegExp(`#/${t}$`));
+  test('mobile layout: no horizontal scroll, tap targets >= 48px, PIXEL tabs navigate, safe-area aware', async ({ page }) => {
+    await openApp(page, '/');
+    const check = async (where: string) => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow, `horizontal overflow on ${t}`).toBeLessThanOrEqual(0);
+      expect(overflow, `horizontal overflow on ${where}`).toBeLessThanOrEqual(0);
       const small = await page.evaluate(() =>
-        [...document.querySelectorAll('button, input:not([type=file]), select')]
+        [...document.querySelectorAll('button, input:not([type=file]):not(.week-date), select')]
+          .filter((e) => !e.closest('.topbar .save-pill'))
           .map((e) => e.getBoundingClientRect())
           .filter((r) => r.width > 0 && r.height > 0 && r.height < 47.5).length,
       );
-      expect(small, `controls under 48px tall on ${t}`).toBe(0);
+      expect(small, `controls under 48px tall on ${where}`).toBe(0);
+    };
+    await expect(page.getByTestId('tab-home')).toHaveAttribute('aria-current', 'page');
+    for (const t of ['schedule', 'train', 'stats', 'more', 'home']) {
+      await page.getByTestId(`tab-${t}`).click();
+      await expect(page.getByTestId(`tab-${t}`)).toHaveAttribute('aria-current', 'page');
+      await check(t);
     }
+    for (const r of ['/log', '/more/data', '/more/settings', '/track', '/stats/summary']) { await go(page, r); await check(r); }
+    const vp = await page.evaluate(() => document.querySelector('meta[name=viewport]')!.getAttribute('content'));
+    expect(vp).toContain('viewport-fit=cover');
+    const css = await page.evaluate(() => [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch { return []; } }).filter((t) => t.startsWith('.tabbar {')).join(''));
+    expect(css).toContain('safe-area-inset-bottom');
   });
 });

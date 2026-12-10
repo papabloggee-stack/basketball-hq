@@ -1,17 +1,20 @@
 import { useSaveState } from './context';
 
-export function SaveStatus() {
+/** Header save pill (DESIGN-SPEC §6.12). "Saved" only after the DB transaction commits. Tap → Data & backup. */
+export function SaveStatus(props: { onClick?: () => void }) {
   const s = useSaveState();
-  const time = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  let text = 'All changes saved';
+  let text = 'Saved';
   let cls = 'idle';
   if (s.status === 'saving') { text = 'Saving…'; cls = 'saving'; }
-  if (s.status === 'saved') { text = `Saved ✓ ${time(s.at)}`; cls = 'saved'; }
-  if (s.status === 'error') { text = 'Not saved'; cls = 'error'; }
+  if (s.status === 'saved') { text = 'Saved'; cls = 'saved'; }
+  if (s.status === 'error') { text = 'Not saved, tap to retry'; cls = 'error'; }
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false && s.status !== 'error';
   return (
-    <div className={`save-status ${cls}`} data-testid="save-status" data-status={s.status} role="status" aria-live="polite" title={s.status === 'error' ? s.message : undefined}>
-      {text}
-    </div>
+    <button type="button" className={`save-pill ${cls}`} data-testid="save-status" data-status={s.status} role="status" aria-live="polite"
+      title={s.status === 'saved' ? `Saved at ${s.at.toLocaleTimeString()}` : s.status === 'error' ? s.message : undefined} onClick={props.onClick}>
+      <i className="dot" aria-hidden="true" />
+      {offline ? 'Offline: saved on device' : text}
+    </button>
   );
 }
 
@@ -20,7 +23,7 @@ export function SaveErrorBanner() {
   if (s.status !== 'error') return null;
   return (
     <div className="banner danger" role="alert" data-testid="save-error">
-      {s.message}
+      <span><b>Not saved.</b> {s.message} What you typed is still on screen.</span>
     </div>
   );
 }

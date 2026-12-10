@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addSetAndWait, openApp, waitForSwControl } from './helpers';
+import { addSetAndWait, openApp, waitForSwControl, go } from './helpers';
 
 const PORT = 4180;
 function serve(dir: string): Promise<ChildProcess> {
@@ -29,7 +29,7 @@ test('app update (new service worker + new build + additive DB migration) preser
     await waitForSwControl(page);
     await addSetAndWait(page, { cat: 'three', loc: 'Right corner 3', makes: '4', attempts: '10' });
     await addSetAndWait(page, { cat: 'finishing', loc: 'Paint right side', makes: '6', attempts: '8', contested: 'yes' });
-    await page.getByTestId('tab-data').click();
+    await go(page, '/more/data');
     await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v1');
     await expect(page.getByTestId('safety-count')).toHaveText('0 safety copies');
 
@@ -42,13 +42,13 @@ test('app update (new service worker + new build + additive DB migration) preser
     await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v1');
 
     await page.getByTestId('update-apply').click();
-    await expect(page.getByTestId('placeholder-banner')).toBeVisible();
-    await page.getByTestId('tab-data').click();
+    await expect(page.getByTestId('app-shell')).toBeVisible();
+    await go(page, '/more/data');
     await expect(page.getByTestId('build-info')).toHaveText('Build B · database schema v2', { timeout: 30_000 });
     await expect(page.getByTestId('safety-count')).toHaveText('1 safety copy'); // pre-migration snapshot
-    await page.getByTestId('tab-log').click();
+    await go(page, '/log');
     await expect(page.getByTestId('entry')).toHaveCount(2);
-    await page.getByTestId('tab-stats').click();
+    await go(page, '/stats/summary');
     await page.getByTestId('period-day').click();
     await expect(page.getByTestId('stat-three')).toContainText('4/10');
     await expect(page.getByTestId('stat-fin-contested')).toContainText('6/8');

@@ -7,22 +7,51 @@ import { friendlyMessage } from '../db/errors';
 import { addDrill, createTemplate, duplicateTemplate, scheduleTemplate, setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
 import { Confirm, EmptyState, SetSizePicker, Sheet, Toast } from './kit';
+import { useTodayWorkouts } from './homeData';
+import { WorkoutInstance } from './ScheduleScreen';
+import { CalendarPlus, Copy, Dumbbell, Pencil, Plus, Target, Trash2 } from './icons';
 
-export function TrainScreen(props: { go: (route: string) => void }) {
-  const [tab, setTab] = useState<'workouts' | 'drills'>('workouts');
+type Section = 'today' | 'workouts' | 'drills';
+export function TrainScreen(props: { go: (route: string) => void; section: Section }) {
+  const tab = (['today', 'workouts', 'drills'] as const).includes(props.section) ? props.section : 'today';
   return (
-    <section className="screen" aria-labelledby="train-h">
-      <h1 id="train-h">Train</h1>
+    <section className="screen" aria-label="Train">
       <div className="seg" role="tablist" aria-label="Train sections">
-        <button type="button" role="tab" aria-selected={tab === 'workouts'} className={tab === 'workouts' ? 'on' : ''} onClick={() => setTab('workouts')} data-testid="train-workouts">Workouts</button>
-        <button type="button" role="tab" aria-selected={tab === 'drills'} className={tab === 'drills' ? 'on' : ''} onClick={() => setTab('drills')} data-testid="train-drills">Drills</button>
+        {(['today', 'workouts', 'drills'] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => props.go(`/train/${t}`)} data-testid={`train-${t}`}>{t[0]!.toUpperCase() + t.slice(1)}</button>
+        ))}
       </div>
-      <div className="card row-actions">
-        <button type="button" className="secondary" onClick={() => props.go('/track')} data-testid="open-quick">Quick shooting session</button>
-        <button type="button" className="secondary" onClick={() => props.go('/log')} data-testid="open-log">Manual entry &amp; corrections</button>
-      </div>
-      {tab === 'workouts' ? <WorkoutList go={props.go} /> : <DrillLibrary />}
+      {tab === 'today' && <TodayTrain go={props.go} />}
+      {tab === 'workouts' && <WorkoutList go={props.go} />}
+      {tab === 'drills' && <DrillLibrary />}
     </section>
+  );
+}
+
+function TodayTrain(props: { go: (r: string) => void }) {
+  const today = useTodayWorkouts();
+  const d = todayLocal();
+  const label = new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase();
+  return (
+    <>
+      <div className="section-head"><span className="overline accent">Today · {label}</span></div>
+      {today && today.length === 0 && (
+        <EmptyState title="No workout today" body="Pick a saved workout and add it to today, or log a quick shot set." testId="today-empty">
+          <div className="btn-row">
+            <button type="button" className="btn primary" onClick={() => props.go('/train/workouts')}><CalendarPlus size={20} aria-hidden="true" /> Add a workout</button>
+            <button type="button" className="btn secondary" onClick={() => props.go('/track')}><Target size={20} aria-hidden="true" /> Quick shot set</button>
+          </div>
+        </EmptyState>
+      )}
+      {today?.map((w) => (
+        <div key={w.workout.id} className="card wcard" data-testid="today-workout">
+          <div className="card-head"><h3>{w.workout.title}</h3><span className="meta">{w.doneTop} of {w.topLevel.length} drills</span></div>
+          <div className="progress"><i style={{ width: `${w.topLevel.length ? (w.doneTop / w.topLevel.length) * 100 : 0}%` }} /></div>
+          <WorkoutInstance workoutId={w.workout.id} go={props.go} />
+        </div>
+      ))}
+      <button type="button" className="btn ghost wide" onClick={() => props.go('/track')} data-testid="open-quick">Quick shot set (not in a workout)</button>
+    </>
   );
 }
 
@@ -38,22 +67,28 @@ function WorkoutList(props: { go: (r: string) => void }) {
 
   return (
     <>
-      <button type="button" className="primary" data-testid="add-workout" onClick={() => run(async () => { const t = await createTemplate(db, 'New workout'); props.go(`/train/workout/${t.id}`); })}>+ Add workout</button>
+      <div className="section-head">
+        <div><span className="overline accent">Workout library</span><h2>{templates.length} saved workout{templates.length === 1 ? '' : 's'}</h2></div>
+        <button type="button" className="btn primary" data-testid="add-workout" onClick={() => run(async () => { const t = await createTemplate(db, 'New workout'); props.go(`/train/workout/${t.id}`); })}><Plus size={20} aria-hidden="true" /> Add workout</button>
+      </div>
       {err && <p className="error" role="alert">{err}</p>}
-      {templates.length === 0 && <EmptyState title="No workouts yet" body="Build your own workouts from drills. Nothing is pre-filled." testId="workouts-empty" />}
+      {templates.length === 0 && <EmptyState title="No workouts yet" body="Build your own workouts from drills. Nothing is pre-filled — you decide every drill, set size and stat." testId="workouts-empty" />}
       <ul className="plain" data-testid="workout-list">
         {templates.map((t) => {
           const top = t.nodes.filter((n) => !n.parentKey).length;
           return (
             <li key={t.id} className="card wcard" data-testid="workout-item">
               <div className="wcard-head">
-                <div><h3>{t.name}</h3><p className="muted">{top} drill{top === 1 ? '' : 's'} · {t.nodes.length - top} sub-drills</p></div>
+                <span className="icon-tile"><Dumbbell size={24} aria-hidden="true" /></span>
+                <div className="grow"><h3>{t.name}</h3>
+                  <div className="chips"><span className="chip">{top} drill{top === 1 ? '' : 's'}</span>{t.nodes.length - top > 0 && <span className="chip">{t.nodes.length - top} sub-drills</span>}</div>
+                </div>
               </div>
-              <div className="row-actions">
-                <button type="button" className="primary sm" onClick={() => setSchedule(t)} data-testid="schedule-workout">Add to schedule</button>
-                <button type="button" className="secondary" onClick={() => props.go(`/train/workout/${t.id}`)} data-testid="edit-workout">Edit</button>
-                <button type="button" className="secondary" onClick={() => run(async () => { await duplicateTemplate(db, t.id); setToast({ text: `Duplicated “${t.name}”` }); })} data-testid="duplicate-workout">Duplicate</button>
-                <button type="button" className="ghost danger-text" onClick={() => setConfirm(t)} data-testid="delete-workout">Delete</button>
+              <div className="btn-grid">
+                <button type="button" className="btn secondary" onClick={() => setSchedule(t)} data-testid="schedule-workout"><CalendarPlus size={20} aria-hidden="true" /> Add to schedule</button>
+                <button type="button" className="btn secondary" onClick={() => props.go(`/train/workout/${t.id}`)} data-testid="edit-workout"><Pencil size={20} aria-hidden="true" /> Edit</button>
+                <button type="button" className="btn ghost" onClick={() => run(async () => { await duplicateTemplate(db, t.id); setToast({ text: `Duplicated “${t.name}”` }); })} data-testid="duplicate-workout"><Copy size={20} aria-hidden="true" /> Duplicate</button>
+                <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(t)} data-testid="delete-workout"><Trash2 size={20} aria-hidden="true" /> Delete</button>
               </div>
             </li>
           );
@@ -93,7 +128,7 @@ function ScheduleSheet(props: { template: WorkoutTemplate; onClose: () => void; 
       </div>
       <p className="muted">A copy of this workout goes on that day. Editing the workout later won’t change it.</p>
       {err && <p className="error" role="alert" data-testid="sched-error">{err}</p>}
-      <button type="button" className="primary" onClick={save} data-testid="sched-save">Add to schedule</button>
+      <button type="button" className="btn primary wide" onClick={save} data-testid="sched-save">Add to schedule</button>
     </Sheet>
   );
 }
@@ -137,7 +172,7 @@ function DrillLibrary() {
         <h2>New drill</h2>
         <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. One-dribble pull-ups" data-testid="new-drill-name" /></label>
         <label className="field"><span>Shooting</span><CategorySelect value={cat} onChange={setCat} /></label>
-        <button type="button" className="primary" onClick={() => run(async () => { await addDrill(db, { name, category: cat }); setName(''); })} data-testid="new-drill-save">Add drill</button>
+        <button type="button" className="btn primary wide" onClick={() => run(async () => { await addDrill(db, { name, category: cat }); setName(''); })} data-testid="new-drill-save">Add drill</button>
         {err && <p className="error" role="alert">{err}</p>}
       </div>
       {drills.length === 0 && <EmptyState title="Drill library is empty" body="Drills you add here can be reused in any workout." />}
@@ -146,8 +181,8 @@ function DrillLibrary() {
           <li key={d.id} className={`card drill-item ${d.deletedAt ? 'archived' : ''}`} data-testid="drill-item">
             <div><b>{d.name}</b><div className="muted">{d.category ? CATEGORY_LABEL[d.category] : 'Check-off'} · set of {d.setSize}{d.statFields?.length ? ` · ${d.statFields.map((f) => STAT_LABEL[f]).join(', ')}` : ''}</div></div>
             <div className="row-actions">
-              <button type="button" className="secondary" onClick={() => setEdit(d)} data-testid="edit-drill">Edit</button>
-              <button type="button" className="ghost" onClick={() => run(() => setDrillDeleted(db, d.id, !d.deletedAt))}>{d.deletedAt ? 'Restore' : 'Archive'}</button>
+              <button type="button" className="btn secondary" onClick={() => setEdit(d)} data-testid="edit-drill">Edit</button>
+              <button type="button" className="btn ghost" onClick={() => run(() => setDrillDeleted(db, d.id, !d.deletedAt))}>{d.deletedAt ? 'Restore' : 'Archive'}</button>
             </div>
           </li>
         ))}
@@ -175,7 +210,7 @@ function DrillEditSheet(props: { drill: Drill; onClose: () => void; save: (p: Pa
       <label className="field"><span>Notes</span><input value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
       {err && <p className="error" role="alert">{err}</p>}
       <p className="muted">Changes apply to future use. Workouts already built or scheduled keep their own copy.</p>
-      <button type="button" className="primary" data-testid="drill-edit-save" onClick={async () => { try { await props.save({ name, category: cat, setSize: size, statFields: stats, description: desc }); props.onClose(); } catch (e) { setErr(friendlyMessage(e)); } }}>Save drill</button>
+      <button type="button" className="btn primary wide" data-testid="drill-edit-save" onClick={async () => { try { await props.save({ name, category: cat, setSize: size, statFields: stats, description: desc }); props.onClose(); } catch (e) { setErr(friendlyMessage(e)); } }}>Save drill</button>
     </Sheet>
   );
 }

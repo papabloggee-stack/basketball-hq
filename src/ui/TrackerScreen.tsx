@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { fitRadius, onCourt, spotState, spotStats, type SpotState, type SpotStat } from '../domain/court';
+import { fitRadius, onCourt, performanceBand, spotState, spotStats, type SpotState, type SpotStat } from '../domain/court';
 import { todayLocal } from '../domain/dates';
 import { aggregate, formatPct } from '../domain/stats';
 import { CATEGORY_LABEL, type ShotCategory, type ShotEntry, type ShotLocation, type ShotType } from '../domain/types';
@@ -77,9 +77,14 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
   // Default selection: first spot with no data (else the first spot).
   useEffect(() => {
     if (!loaded || !spots.length) return;
-    if (!selected || !spots.some((s) => s.location.id === selected)) setSelected((spots.find((s) => s.agg.attempts === 0) ?? spots[0]!).location.id);
+    if (!selected || !spots.some((s) => s.location.id === selected)) {
+      // A sub-drill named after a spot (e.g. "Left corner") opens on that spot.
+      const nm = drill?.name.trim().toLowerCase() ?? '';
+      const named = nm ? spots.find((s) => s.location.name.toLowerCase().startsWith(nm)) : undefined;
+      setSelected((named ?? spots.find((s) => s.agg.attempts === 0) ?? spots[0]!).location.id);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, spots.length, category]);
+  }, [loaded, spots.length, category, selected, drill?.name]);
 
   const sel = spots.find((s) => s.location.id === selected) ?? null;
   const keyFor = (locationId: string): ShotKey => ({
@@ -293,7 +298,7 @@ export function Court(props: { spots: SpotStat[]; selected: string | null; thres
         return (
           <g key={s.location.id} className={`spot st-${st} ${sel ? 'selected' : ''}`} transform={`translate(${x} ${y})`} role="button" tabIndex={0} aria-label={label} aria-pressed={sel}
             onClick={() => props.onSelect(s.location.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && props.onSelect(s.location.id)}
-            data-testid={`spot-${s.location.id}`} data-state={st}>
+            data-testid={`spot-${s.location.id}`} data-state={st} data-band={performanceBand(s.category, s.agg.pct, 'practice', props.thresholds) ?? 'none'}>
             <circle r={r + 8} className="spot-hit" />
             {sel && <circle r={r + 4} className="spot-halo" />}
             <circle r={r} className="spot-circle" fill={st === 'small' ? 'url(#bhq-hatch)' : undefined} />

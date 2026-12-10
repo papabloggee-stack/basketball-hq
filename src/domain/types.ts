@@ -79,6 +79,29 @@ export interface AppSettings {
   setSizeByCategory: Record<ShotCategory, number>;
   /** Performance colour bands (percent), editable later in Settings. */
   perfThresholds: PerfThresholds;
+  /** Home dashboard widgets: order + visibility (More → Settings → Dashboard widgets). */
+  homeWidgets: HomeWidgetPref[];
+}
+
+export const HOME_WIDGETS = ['hero', 'today', 'week', 'objectives', 'recent', 'trend', 'upcoming', 'priorities', 'recovery'] as const;
+export type HomeWidgetId = (typeof HOME_WIDGETS)[number];
+export interface HomeWidgetPref { id: HomeWidgetId; visible: boolean }
+export const HOME_WIDGET_LABEL: Record<HomeWidgetId, string> = {
+  hero: 'Next up / Resume logging',
+  today: "Today's schedule",
+  week: "This week's shooting",
+  objectives: "Today's objectives",
+  recent: 'Recent sessions',
+  trend: '3-pt trend (8 weeks)',
+  upcoming: 'Coming up (games & camps)',
+  priorities: 'Development priorities',
+  recovery: 'Sleep & recovery',
+};
+/** Keep saved order, drop unknown ids, append widgets added in newer versions. */
+export function normalizeWidgets(saved: HomeWidgetPref[] | undefined): HomeWidgetPref[] {
+  const out = (saved ?? []).filter((w) => (HOME_WIDGETS as readonly string[]).includes(w.id));
+  for (const id of HOME_WIDGETS) if (!out.some((w) => w.id === id)) out.push({ id, visible: true });
+  return out;
 }
 
 export type PerfThresholds = Record<'workout' | 'game', Record<ShotCategory, { low_below: number; high_from: number }>>;
@@ -113,6 +136,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   vibration: true,
   setSizeByCategory: { three: 10, mid: 10, finishing: 10, ft: 10 },
   perfThresholds: DEFAULT_PERF_THRESHOLDS,
+  homeWidgets: [],
 };
 
 export interface SettingsRow {

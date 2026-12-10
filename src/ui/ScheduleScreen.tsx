@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { addDays, todayLocal, weekStartOf } from '../domain/dates';
+import { addDays, isoWeekNumber, todayLocal, weekStartOf } from '../domain/dates';
 import { CATEGORY_LABEL, type ShotEntry } from '../domain/types';
 import { STAT_LABEL, derivedCompletion, hhmmToMinutes, minutesToHhmm, orderTree, validateStatValue, type Activity, type DrillEntry, type StatField, type WorkoutTemplate } from '../domain/workouts';
-import { aggregate, pct } from '../domain/stats';
+import { aggregate } from '../domain/stats';
 import { friendlyMessage } from '../db/errors';
 import { softDeleteShot, updateShot, restoreShot } from '../db/repo/shots';
 import {
@@ -13,6 +13,10 @@ import {
 import { useDb } from './context';
 import { Confirm, EmptyState, Sheet, Toast } from './kit';
 import { NodeSheet } from './WorkoutBuilder';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from './icons';
+import { Glyph } from './perf';
+import { spotState } from '../domain/court';
+import { useSettings } from './settingsHooks';
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -25,31 +29,49 @@ export function ScheduleScreen(props: { date: string; setDate: (d: string) => vo
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
 
+  const dayList = week.filter((a) => a.date === props.date);
+  const doneN = dayList.filter((a) => a.status === 'completed').length;
+  const planned = dayList.reduce((n, a) => n + (a.plannedDurationMin ?? 0), 0);
+  const fmtD = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', o);
+  const we = addDays(ws, 6);
+  const thisWeek = weekStartOf(todayLocal()) === ws;
+  const weekTitle = `${fmtD(ws, { day: 'numeric', ...(ws.slice(5, 7) !== we.slice(5, 7) ? { month: 'short' } : {}) })} – ${fmtD(we, { day: 'numeric', month: 'short' })}`.toUpperCase();
   return (
-    <section className="screen" aria-labelledby="sched-h">
-      <h1 id="sched-h">Schedule</h1>
-      <div className="weeknav">
-        <button type="button" className="icon" aria-label="Previous week" onClick={() => props.setDate(addDays(props.date, -7))} data-testid="week-prev">‹</button>
-        <input type="date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} aria-label="Date" data-testid="sched-day" />
-        <button type="button" className="icon" aria-label="Next week" onClick={() => props.setDate(addDays(props.date, 7))} data-testid="week-next">›</button>
-        <button type="button" className="ghost sm" onClick={() => props.setDate(todayLocal())}>Today</button>
+    <section className="screen" aria-label="Schedule">
+      <div className="weekbar">
+        <button type="button" className="icon-btn" aria-label="Previous week" onClick={() => props.setDate(addDays(props.date, -7))} data-testid="week-prev"><ChevronLeft size={24} /></button>
+        <label className="week-title">
+          <b>{weekTitle}</b>
+          <small className="meta">{thisWeek ? 'This week' : ws < weekStartOf(todayLocal()) ? 'Past week' : 'Upcoming'} · Week {isoWeekNumber(ws)}</small>
+          <input type="date" className="week-date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} aria-label="Pick a date" data-testid="sched-day" />
+        </label>
+        <button type="button" className="icon-btn" aria-label="Next week" onClick={() => props.setDate(addDays(props.date, 7))} data-testid="week-next"><ChevronRight size={24} /></button>
       </div>
-      <div className="days" role="tablist" aria-label="Days">
+      {props.date !== todayLocal() && <div className="center"><button type="button" className="chip-btn" onClick={() => props.setDate(todayLocal())} data-testid="jump-today">Today</button></div>}
+      <div className="daytabs" role="tablist" aria-label="Days">
         {DOW.map((d, i) => {
           const date = addDays(ws, i);
-          const n = week.filter((a) => a.date === date).length;
+          const acts = week.filter((a) => a.date === date);
           return (
-            <button key={d} type="button" role="tab" aria-selected={date === props.date} className={`${date === props.date ? 'on' : ''} ${date === todayLocal() ? 'today' : ''}`} onClick={() => props.setDate(date)} data-testid={`day-${date}`}>
-              <span>{d}</span><b>{date.slice(8)}</b>{n > 0 && <i className="dot" aria-label={`${n} planned`} />}
+            <button key={d} type="button" role="tab" aria-selected={date === props.date} className={`${date === props.date ? 'on' : ''} ${date === todayLocal() ? 'today' : ''}`} onClick={() => props.setDate(date)} data-testid={`day-${date}`}
+              aria-label={`${d} ${Number(date.slice(8))}, ${acts.length} planned`}>
+              <small>{d.toUpperCase()}</small><b className="num">{Number(date.slice(8))}</b>
+              <span className="dots">{acts.slice(0, 4).map((a) => <i key={a.id} className={a.status === 'completed' ? 'f' : ''} />)}</span>
             </button>
           );
         })}
       </div>
-      {day.length === 0 && <EmptyState title="Nothing planned" body="Add a workout from your library or any other activity." testId="day-empty" />}
+      {ws < weekStartOf(todayLocal()) && <p className="quiet-banner">Past week. Edits are kept in history.</p>}
+      <div className="day-head">
+        <div><h2>{fmtD(props.date, { weekday: 'long', day: 'numeric', month: 'short' }).toUpperCase()}</h2>
+          <small className="meta">{dayList.length ? `${doneN} of ${dayList.length} done${planned ? ` · ${Math.floor(planned / 60) ? `${Math.floor(planned / 60)} h ` : ''}${planned % 60 ? `${planned % 60} m` : ''} planned` : ''}` : 'Nothing planned'}</small></div>
+        <button type="button" className="btn secondary sm" onClick={() => setAdding(true)} data-testid="day-add"><Plus size={20} aria-hidden="true" /> Add</button>
+      </div>
+      {day.length === 0 && <EmptyState title="Nothing planned" body="Nothing is added automatically. Add a saved workout or any activity." testId="day-empty" />}
       <ul className="plain" data-testid="day-list">
         {day.map((a) => <ActivityCard key={a.id} a={a} go={props.go} onDeleted={() => setToast({ text: `Removed “${a.title}”`, undo: () => void setActivityDeleted(db, a.id, false) })} />)}
       </ul>
-      <button type="button" className="primary" onClick={() => setAdding(true)} data-testid="day-add">+ Add to {props.date}</button>
+      <button type="button" className="btn dashed wide" onClick={() => setAdding(true)}><Plus size={20} aria-hidden="true" /> Add activity</button>
       {adding && <AddSheet date={props.date} onClose={() => setAdding(false)} go={props.go} />}
       {toast && <Toast text={toast.text} actionLabel={toast.undo ? 'Undo' : undefined} onAction={() => { toast.undo?.(); setToast(null); }} testId="sched-toast" />}
     </section>
@@ -97,15 +119,27 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(false);
   const [del, setDel] = useState(false);
+  const isWorkout = !!a.workoutId;
+  const prog = useLiveQuery(async () => {
+    if (!a.workoutId) return null;
+    const es = (await workoutTables(db).entries.where('workoutId').equals(a.workoutId).toArray()).filter((e) => !e.deletedAt);
+    const sh = (await db.shotEntries.where('workoutId').equals(a.workoutId).toArray()).filter((x) => !x.deletedAt);
+    const top = es.filter((e) => !e.parentId);
+    const done = top.filter((t) => { const k = es.filter((x) => x.parentId === t.id); return k.length ? k.every((x) => x.completed) : t.completed; }).length;
+    return { done, total: top.length, agg: aggregate(sh) };
+  }, [a.workoutId]);
+  const partial = a.status === 'planned' && !!prog && (prog.done > 0 || prog.agg.attempts > 0);
+  const status = a.status === 'completed' ? 'Completed' : a.status === 'skipped' ? 'Skipped' : partial ? `In progress${prog!.agg.attempts ? ` · ${Math.round((prog!.agg.makes / prog!.agg.attempts) * 100)}% · ${prog!.agg.makes}/${prog!.agg.attempts}` : ` · ${prog!.done} of ${prog!.total}`}` : 'Planned';
   return (
-    <li className={`card act ${a.status}`} data-testid="activity">
+    <li className={`card act ${a.status} ${isWorkout ? 'cat-basketball' : 'cat-other'}`} data-testid="activity">
       <div className="act-head">
-        <button type="button" className="check" role="checkbox" aria-checked={a.status === 'completed'} aria-label={`Mark ${a.title} done`}
-          onClick={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')} data-testid="activity-check">{a.status === 'completed' ? '✓' : ''}</button>
-        <button type="button" className="node-main" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="activity-open">
-          <b>{a.title}</b>
-          <span className="muted">{a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : 'Any time'}{a.plannedDurationMin ? ` · ${a.plannedDurationMin} min` : ''}{a.status === 'skipped' ? ' · skipped' : ''}{a.rescheduledFromDate ? ` · moved from ${a.rescheduledFromDate}` : ''}</span>
+        <button type="button" className="act-main" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="activity-open">
+          <span className="act-time"><b className="num">{a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : '—'}</b><small className="meta">{a.plannedDurationMin ? (a.plannedDurationMin >= 60 ? `${Math.floor(a.plannedDurationMin / 60)} h${a.plannedDurationMin % 60 ? ` ${a.plannedDurationMin % 60} m` : ''}` : `${a.plannedDurationMin} min`) : 'any time'}</small></span>
+          <span className="act-title"><b>{a.title}</b><small className={partial ? 'accent' : 'meta'}>{status}{a.rescheduledFromDate ? ` · moved from ${a.rescheduledFromDate}` : ''}</small></span>
+          <ChevronDown size={20} className={`chev ${open ? 'up' : ''}`} aria-hidden="true" />
         </button>
+        <button type="button" className={`cbox ${a.status === 'completed' ? 'done' : partial ? 'partial' : ''}`} role="checkbox" aria-checked={a.status === 'completed' ? 'true' : partial ? 'mixed' : 'false'} aria-label={`Mark ${a.title} done`}
+          onClick={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')} data-testid="activity-check"><i>{a.status === 'completed' ? <Check size={18} /> : partial ? <Minus size={18} /> : null}</i></button>
       </div>
       {open && (
         <>
@@ -184,20 +218,23 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
           const i = sib.findIndex((s) => s.id === e.id);
           return (
             <li key={e.id} className={`node d${depth}`} data-testid={depth ? 'inst-subdrill' : 'inst-drill'}>
-              <div className="act-head">
-                <button type="button" className="check" role="checkbox" aria-checked={comp.completed} aria-label={`Mark ${e.name} done`} disabled={kids.length > 0}
-                  onClick={() => run(() => setDrillCompleted(db, e.id, !e.completed))} data-testid="inst-check">{comp.completed ? '✓' : kids.length ? `${comp.done}/${comp.total}` : ''}</button>
-                <button type="button" className="node-main" onClick={() => setEditId(e.id)} data-testid="inst-edit">
+              <div className="drow">
+                <button type="button" className={`cbox ${comp.completed ? 'done' : comp.done > 0 ? 'partial' : ''}`} role="checkbox" aria-checked={comp.completed ? 'true' : comp.done > 0 ? 'mixed' : 'false'} aria-label={`Mark ${e.name} done`} disabled={kids.length > 0}
+                  onClick={() => run(() => setDrillCompleted(db, e.id, !e.completed))} data-testid="inst-check"><i>{comp.completed ? <Check size={18} /> : comp.done > 0 ? <Minus size={18} /> : null}</i></button>
+                <button type="button" className="drow-main" onClick={() => setEditId(e.id)} data-testid="inst-edit">
                   <b>{e.name}</b>
-                  <span className="muted">
-                    {e.defaultCategory ? `${CATEGORY_LABEL[e.defaultCategory]} · ${e.targetAttempts}/spot` : 'Check-off'}
-                    {agg.attempts > 0 ? ` · ${agg.makes}/${agg.attempts} (${Math.round((pct(agg.makes, agg.attempts) ?? 0) * 100)}%)` : ''}
-                  </span>
+                  <small className="meta">
+                    {kids.length ? `${comp.done} of ${comp.total} done` : e.defaultCategory ? `${CATEGORY_LABEL[e.defaultCategory]} · ${e.targetAttempts}/spot` : 'Check-off only'}
+                    {e.statFields?.length ? ` · ${e.statFields.map((f) => `${STAT_LABEL[f]}${e.statValues?.[f] != null ? ` ${e.statValues[f]}` : ''}`).join(' · ')}` : ''}
+                  </small>
+                  {e.notes && <small className="note-preview">{e.notes}</small>}
                 </button>
+                <ResultBlock agg={kids.length ? aggregate(shots.filter((s) => s.drillEntryId === e.id || kids.some((k) => k.id === s.drillEntryId))) : agg} category={e.defaultCategory}
+                  onLog={e.defaultCategory ? () => props.go(`/track/${e.id}`) : undefined} />
               </div>
               {(e.statFields?.length ?? 0) > 0 && <StatInputs entry={e} />}
               <div className="row-actions">
-                {e.defaultCategory && <button type="button" className="primary sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track">Track shots</button>}
+                {e.defaultCategory && <button type="button" className="btn primary sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track">Track shots</button>}
                 {mine.length > 0 && <button type="button" className="ghost sm" onClick={() => setShotsFor(e.id)} data-testid="inst-shots">Edit shots</button>}
                 <button type="button" className="icon" aria-label={`Move ${e.name} up`} disabled={i === 0} onClick={() => run(() => moveDrillEntry(db, e.id, -1))} data-testid="inst-up">↑</button>
                 <button type="button" className="icon" aria-label={`Move ${e.name} down`} disabled={i === sib.length - 1} onClick={() => run(() => moveDrillEntry(db, e.id, 1))} data-testid="inst-down">↓</button>
@@ -278,5 +315,19 @@ function ShotRow(props: { r: ShotEntry; label: string; setErr: (s: string | null
       <button type="button" className="secondary sm" data-testid="shot-save" onClick={async () => { props.setErr(null); try { await updateShot(db, props.r.id, { makes: m, attempts: a }); } catch (e) { props.setErr(friendlyMessage(e)); } }}>Save</button>
       <button type="button" className="icon danger-text" aria-label="Delete entry" onClick={props.onDelete}>✕</button>
     </div>
+  );
+}
+
+/** Result block (DESIGN-SPEC §6.9): % with glyph + colour and made/att, or a Log button when nothing is logged. */
+function ResultBlock(props: { agg: ReturnType<typeof aggregate>; category: DrillEntry['defaultCategory']; onLog?: () => void }) {
+  const st = useSettings();
+  if (!props.category) return null;
+  if (props.agg.attempts === 0) return props.onLog ? <button type="button" className="btn outline sm" onClick={props.onLog} data-testid="inst-log"><Plus size={18} aria-hidden="true" /> Log</button> : <span className="res nodata">—</span>;
+  const s = spotState(props.category, props.agg, { smallSample: st.smallSampleThreshold, thresholds: st.perfThresholds });
+  return (
+    <span className={`res st-${s}`} data-state={s}>
+      <b className="num">{s !== 'none' && s !== 'small' && <Glyph band={s} />}{Math.round((props.agg.pct ?? 0) * 100)}%</b>
+      <small className="num">{props.agg.makes}/{props.agg.attempts}</small>
+    </span>
   );
 }
