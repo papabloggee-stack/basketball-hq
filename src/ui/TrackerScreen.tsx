@@ -57,7 +57,7 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
   const total = aggregate(rows);
 
   const [shotTypeId, setShotTypeId] = useState<string>('');
-  const [contested, setContested] = useState<boolean | null>(null);
+  const [contested, setContested] = useState<boolean>(false); // Open by default in workouts (PIXEL §9.5.3)
   const [selected, setSelected] = useState<string | null>(null);
   const [setTaps, setSetTaps] = useState(0);
   const [sheet, setSheet] = useState(false);
@@ -68,7 +68,7 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
   const typeOptions = typesFor(category, types);
   useEffect(() => {
     setShotTypeId(category === 'ft' ? 'sys-type-free-throw' : (typeOptions[0]?.id ?? ''));
-    setContested(null);
+    setContested(false);
     setSelected(null);
     setSetTaps(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,7 +89,7 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
   const sel = spots.find((s) => s.location.id === selected) ?? null;
   const keyFor = (locationId: string): ShotKey => ({
     date, context: 'practice', workoutId: drillMode ? (drill?.workoutId ?? null) : null, drillEntryId: drillMode ? props.drillEntryId! : null,
-    category, locationId, shotTypeId: shotTypeId || null, contested: category === 'finishing' ? contested : null,
+    category, locationId, shotTypeId: shotTypeId || null, contested: category === 'ft' ? null : contested,
   });
 
   const showToast = (text: string) => {
@@ -170,7 +170,12 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
       <div className="card tracker-card">
         <div className="overline-row">
           <span className="overline">Shooting tracker</span>
-          <span className="chip-static practice">Practice</span>
+          {category !== 'ft' ? (
+            <div className="toggle2" role="radiogroup" aria-label="Open or contested" data-testid="trk-contested">
+              <button type="button" role="radio" aria-checked={!contested} className={!contested ? 'on' : ''} onClick={() => setContested(false)} data-testid="trk-open">Open</button>
+              <button type="button" role="radio" aria-checked={contested} className={contested ? 'on' : ''} onClick={() => setContested(true)} data-testid="trk-contested-on">Contested</button>
+            </div>
+          ) : <span className="chip-static practice">Practice</span>}
         </div>
         <h1 id="trk-h" className="tracker-title" data-testid="tracker-title">{drillMode ? (drill?.name ?? '…') : 'Quick session'}</h1>
         <p className="muted">{drillMode ? `${workout?.title ?? ''} · ${date}` : 'Shots not linked to a workout'}</p>
@@ -191,13 +196,7 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
               {typeOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          {category === 'finishing' ? (
-            <label className="field"><span>Contested / contact</span>
-              <select value={contested === null ? '' : contested ? 'yes' : 'no'} onChange={(e) => setContested(e.target.value === '' ? null : e.target.value === 'yes')} data-testid="trk-contested">
-                <option value="">Not noted</option><option value="no">Open</option><option value="yes">Contested</option>
-              </select>
-            </label>
-          ) : <div />}
+          <div />
         </div>
         <div className="tiles" data-testid="tracker-summary">
           <div className="tile"><span className="stat-label">Made</span><b className="num" data-testid="sum-made">{total.makes}</b></div>
@@ -238,7 +237,7 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
         </div>
         <div className="qb-row3">
           <button type="button" onClick={undo} disabled={!queue.canUndo} data-testid="undo"><Undo2 size={20} aria-hidden="true" /> Undo</button>
-          <button type="button" className="accent-text" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={20} aria-hidden="true" /> Enter a set</button>
+          <button type="button" className="accent-text" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={20} aria-hidden="true" /> + Set of {setSize}</button>
           <button type="button" onClick={() => nextSpot()} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={20} aria-hidden="true" /></button>
         </div>
       </div>

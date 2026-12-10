@@ -24,25 +24,30 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   }
   const drills = page.getByTestId('builder-drill');
   await expect(drills).toHaveCount(2);
-  await expect(drills.first()).toContainText('15 per spot');
+  await expect(drills.first()).toContainText('15');
   // sub-drill, reorder, duplicate, delete w/ confirm
-  await drills.first().getByTestId('node-add-sub').click();
+  await drills.first().getByTestId('node-menu').click();
+  await page.getByTestId('node-add-sub').click();
   await page.getByTestId('picker-blank').click();
   await page.getByTestId('node-name').fill('Left elbow');
   await page.getByTestId('node-save').click();
   await expect(page.getByTestId('builder-subdrill')).toHaveCount(1);
-  await page.getByTestId('builder-drill').nth(1).getByTestId('node-up').click();
+  await page.getByTestId('builder-drill').nth(1).getByTestId('node-menu').click();
+  await page.getByTestId('node-up').click();
   await expect(page.getByTestId('builder-drill').first()).toContainText('Ballhandling');
-  await page.getByTestId('builder-drill').first().getByTestId('node-dup').click();
+  await page.getByTestId('builder-drill').first().getByTestId('node-menu').click();
+  await page.getByTestId('node-dup').click();
   await expect(page.getByTestId('builder-drill')).toHaveCount(3);
-  await page.getByTestId('builder-drill').nth(1).getByTestId('node-del').click();
+  await page.getByTestId('builder-drill').nth(1).getByTestId('node-menu').click();
+  await page.getByTestId('node-del').click();
   await page.getByTestId('confirm-cancel').click();
   await expect(page.getByTestId('builder-drill')).toHaveCount(3);
-  await page.getByTestId('builder-drill').nth(1).getByTestId('node-del').click();
+  await page.getByTestId('builder-drill').nth(1).getByTestId('node-menu').click();
+  await page.getByTestId('node-del').click();
   await page.getByTestId('confirm-ok').click();
   await expect(page.getByTestId('builder-drill')).toHaveCount(2);
   await waitSaved(page);
-  await page.getByTestId('builder-back').click();
+  await page.getByTestId('builder-save').click();
   await expect(page.getByTestId('workout-item')).toContainText('Shooting day');
 
   // schedule it on a PAST date
@@ -85,4 +90,47 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   await page.getByTestId('edit-workout').click();
   await expect(page.getByTestId('builder-tree')).toContainText('Ballhandling');
   await expect(page.getByTestId('builder-tree')).not.toContainText('Two-ball');
+});
+
+test('per-drill set size chip shows and edits; Add to schedule warns on overlap but never blocks (Add anyway)', async ({ page }) => {
+  await openApp(page, '/train/workouts');
+  await page.getByTestId('add-workout').click();
+  await page.getByTestId('builder-name').fill('Overlap test');
+  await page.getByTestId('builder-add-drill').click();
+  await page.getByTestId('picker-blank').click();
+  await page.getByTestId('node-name').fill('Spot shooting');
+  await page.getByTestId('node-category').selectOption('three');
+  await page.getByTestId('node-save').click();
+  const chip = page.getByTestId('node-size').first();
+  await expect(chip).toContainText('10');
+  await chip.getByRole('button', { name: /More shots/ }).click();
+  await expect(chip).toContainText('11');
+  await chip.getByTestId('node-size-open').click();
+  await page.getByTestId('node-setsize').getByRole('button', { name: '20' }).click();
+  await page.getByTestId('setsize-use').click();
+  await expect(chip).toContainText('20');
+  await waitSaved(page);
+  await page.getByTestId('builder-save').click();
+
+  // existing timed activity 17:00-18:00 today
+  const today = iso(new Date());
+  await page.getByTestId('tab-schedule').click();
+  await page.getByTestId('day-add').click();
+  await page.getByTestId('add-activity-title').fill('Strength & conditioning');
+  await page.getByTestId('add-activity-time').fill('17:00');
+  await page.getByTestId('add-activity-duration').fill('60');
+  await expect(page.getByTestId('overlap-warning')).toHaveCount(0);
+  await page.getByTestId('add-activity-save').click();
+  await waitSaved(page);
+
+  await page.getByTestId('tab-train').click();
+  await page.getByTestId('train-workouts').click();
+  await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('sched-date').fill(today);
+  await page.getByTestId('sched-time').fill('17:30');
+  await expect(page.getByTestId('overlap-warning')).toContainText('Overlaps Strength & conditioning');
+  await page.getByTestId('sched-anyway').click(); // non-blocking
+  await waitSaved(page);
+  await page.getByTestId('tab-schedule').click();
+  await expect(page.getByTestId('activity')).toHaveCount(2);
 });

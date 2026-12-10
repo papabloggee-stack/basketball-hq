@@ -2,18 +2,19 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { addDays, isoWeekNumber, todayLocal, weekStartOf } from '../domain/dates';
 import { CATEGORY_LABEL, type ShotEntry } from '../domain/types';
-import { STAT_LABEL, derivedCompletion, hhmmToMinutes, minutesToHhmm, orderTree, validateStatValue, type Activity, type DrillEntry, type StatField, type WorkoutTemplate } from '../domain/workouts';
+import { STAT_LABEL, clockRange, derivedCompletion, findOverlaps, hhmmToMinutes, minutesToHhmm, orderTree, validateStatValue, type Activity, type DrillEntry, type StatField, type WorkoutTemplate } from '../domain/workouts';
 import { aggregate } from '../domain/stats';
 import { friendlyMessage } from '../db/errors';
 import { softDeleteShot, updateShot, restoreShot } from '../db/repo/shots';
 import {
-  addActivity, addDrillEntry, moveDrillEntry, scheduleTemplate, setActivityDeleted, setActivityStatus, setDrillCompleted,
+  addActivity, addDrillEntry, moveDrillEntry, setActivityDeleted, setActivityStatus, setDrillCompleted,
   setDrillEntryDeleted, updateActivity, updateDrillEntry, workoutTables,
 } from '../db/repo/workouts';
 import { useDb } from './context';
 import { Confirm, EmptyState, Sheet, Toast } from './kit';
 import { NodeSheet } from './WorkoutBuilder';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from './icons';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, TriangleAlert } from './icons';
+import { AddToScheduleSheet } from './AddToSchedule';
 import { Glyph } from './perf';
 import { spotState } from '../domain/court';
 import { useSettings } from './settingsHooks';
@@ -81,33 +82,38 @@ export function ScheduleScreen(props: { date: string; setDate: (d: string) => vo
 function AddSheet(props: { date: string; onClose: () => void; go: (r: string) => void }) {
   const db = useDb();
   const templates = useLiveQuery(() => workoutTables(db).templates.orderBy('name').filter((t) => !t.deletedAt).toArray(), [], [] as WorkoutTemplate[]);
+  const [pick, setPick] = useState<WorkoutTemplate | null>(null);
   const [title, setTitle] = useState('');
   const [time, setTime] = useState('');
   const [dur, setDur] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const parse = () => {
-    const start = time ? hhmmToMinutes(time) : null;
-    const d = dur.trim() ? Number(dur) : null;
-    if (dur.trim() && (!/^\d+$/.test(dur.trim()) || d! < 1 || d! > 1440)) throw new Error('Duration must be 1–1440 minutes.');
-    return { start, d };
+  const dayActs = useLiveQuery(() => workoutTables(db).activities.where('date').equals(props.date).filter((a) => !a.deletedAt).toArray(), [props.date], [] as Activity[]);
+  const start = time ? hhmmToMinutes(time) : null;
+  const d = dur.trim() && /^\d+$/.test(dur.trim()) ? Number(dur) : null;
+  const overlaps = findOverlaps(dayActs, start, d);
+  const addAct = async () => {
+    setErr(null);
+    if (dur.trim() && (d === null || d < 1 || d > 1440)) { setErr('Duration must be 1–1440 minutes.'); return; }
+    try { await addActivity(db, { title, typeId: 'custom', date: props.date, plannedStartMin: start, plannedDurationMin: d }); props.onClose(); } catch (e) { setErr(friendlyMessage(e)); }
   };
-  const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); props.onClose(); } catch (e) { setErr(e instanceof Error && !('kind' in e) ? e.message : friendlyMessage(e)); } };
+  if (pick) return <AddToScheduleSheet template={pick} initialDate={props.date} onClose={props.onClose} onDone={() => props.onClose()} />;
   return (
     <Sheet title={`Add to ${props.date}`} onClose={props.onClose} testId="add-sheet">
-      <div className="row2">
-        <label className="field"><span>Start (optional)</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
-        <label className="field"><span>Minutes</span><input inputMode="numeric" value={dur} onChange={(e) => setDur(e.target.value)} /></label>
-      </div>
       <h3>Workout</h3>
-      {templates.length === 0 && <p className="muted">No workouts yet. <button type="button" className="ghost" onClick={() => { props.onClose(); props.go('/train'); }}>Build one in Train</button></p>}
+      {templates.length === 0 && <p className="meta">No workouts yet. <button type="button" className="btn ghost inline" onClick={() => { props.onClose(); props.go('/train/workouts'); }}>Build one in Train</button></p>}
       <ul className="plain">
         {templates.map((t) => (
-          <li key={t.id}><button type="button" className="secondary wide" data-testid="add-template" onClick={() => run(async () => { const p = parse(); await scheduleTemplate(db, { templateId: t.id, date: props.date, plannedStartMin: p.start, plannedDurationMin: p.d }); })}>{t.name}</button></li>
+          <li key={t.id}><button type="button" className="btn secondary wide" data-testid="add-template" onClick={() => setPick(t)}>{t.name}</button></li>
         ))}
       </ul>
       <h3>Other activity</h3>
       <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Team practice, school, rest…" data-testid="add-activity-title" /></label>
-      <button type="button" className="secondary" data-testid="add-activity-save" onClick={() => run(async () => { const p = parse(); await addActivity(db, { title, typeId: 'custom', date: props.date, plannedStartMin: p.start, plannedDurationMin: p.d }); })}>Add activity</button>
+      <div className="row2">
+        <label className="field"><span>Start (optional)</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} data-testid="add-activity-time" /></label>
+        <label className="field"><span>Minutes</span><input inputMode="numeric" value={dur} onChange={(e) => setDur(e.target.value)} data-testid="add-activity-duration" /></label>
+      </div>
+      {overlaps.length > 0 && <div className="overlap-note" role="status" data-testid="overlap-warning"><TriangleAlert size={20} aria-hidden="true" /><span>Overlaps {overlaps.map((o) => `${o.title} (${clockRange(o.plannedStartMin!, o.plannedDurationMin!)})`).join(', ')}</span></div>}
+      <button type="button" className="btn secondary wide" data-testid="add-activity-save" onClick={addAct}>{overlaps.length ? 'Add anyway' : 'Add activity'}</button>
       {err && <p className="error" role="alert">{err}</p>}
     </Sheet>
   );

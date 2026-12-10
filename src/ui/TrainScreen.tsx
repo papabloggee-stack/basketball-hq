@@ -2,14 +2,15 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { todayLocal } from '../domain/dates';
 import { CATEGORY_LABEL, SHOT_CATEGORIES, type ShotCategory } from '../domain/types';
-import { STAT_FIELDS, STAT_LABEL, hhmmToMinutes, type Drill, type StatField, type WorkoutTemplate } from '../domain/workouts';
+import { STAT_FIELDS, STAT_LABEL, estimateMinutes, minutesToHhmm, type Drill, type StatField, type WorkoutTemplate } from '../domain/workouts';
 import { friendlyMessage } from '../db/errors';
-import { addDrill, createTemplate, duplicateTemplate, scheduleTemplate, setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables } from '../db/repo/workouts';
+import { addDrill, createTemplate, duplicateTemplate, setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
 import { Confirm, EmptyState, SetSizePicker, Sheet, Toast } from './kit';
 import { useTodayWorkouts } from './homeData';
 import { WorkoutInstance } from './ScheduleScreen';
-import { CalendarPlus, Copy, Dumbbell, Pencil, Plus, Target, Trash2 } from './icons';
+import { CalendarPlus, Clock, Copy, Dumbbell, Ellipsis, Pencil, Plus, Target, Trash2 } from './icons';
+import { AddToScheduleSheet } from './AddToSchedule';
 
 type Section = 'today' | 'workouts' | 'drills';
 export function TrainScreen(props: { go: (route: string) => void; section: Section }) {
@@ -59,11 +60,19 @@ function WorkoutList(props: { go: (r: string) => void }) {
   const db = useDb();
   const tb = workoutTables(db);
   const templates = useLiveQuery(() => tb.templates.orderBy('name').filter((t) => !t.deletedAt).toArray(), [], [] as WorkoutTemplate[]);
+  const lastUsed = useLiveQuery(async () => {
+    const m = new Map<string, string>();
+    for (const w of await tb.workouts.toArray()) if (w.templateId && !w.deletedAt && (m.get(w.templateId) ?? '') < w.date) m.set(w.templateId, w.date);
+    return m;
+  }, [], new Map<string, string>());
   const [confirm, setConfirm] = useState<WorkoutTemplate | null>(null);
+  const [menu, setMenu] = useState<WorkoutTemplate | null>(null);
   const [schedule, setSchedule] = useState<WorkoutTemplate | null>(null);
-  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void; view?: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); } catch (e) { setErr(friendlyMessage(e)); } };
+  const sorted = [...templates].sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? '') || a.name.localeCompare(b.name));
+  const lastLabel = (id: string) => { const d = lastUsed.get(id); if (!d) return 'Not used yet'; return d === todayLocal() ? 'Last used: Today' : `Last used: ${new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`; };
 
   return (
     <>
@@ -72,64 +81,46 @@ function WorkoutList(props: { go: (r: string) => void }) {
         <button type="button" className="btn primary" data-testid="add-workout" onClick={() => run(async () => { const t = await createTemplate(db, 'New workout'); props.go(`/train/workout/${t.id}`); })}><Plus size={20} aria-hidden="true" /> Add workout</button>
       </div>
       {err && <p className="error" role="alert">{err}</p>}
-      {templates.length === 0 && <EmptyState title="No workouts yet" body="Build your own workouts from drills. Nothing is pre-filled — you decide every drill, set size and stat." testId="workouts-empty" />}
+      {templates.length === 0 && <EmptyState title="No saved workouts yet" body="Build your own workouts from drills. Nothing is pre-filled — you decide every drill, set size and stat." testId="workouts-empty" />}
       <ul className="plain" data-testid="workout-list">
-        {templates.map((t) => {
+        {sorted.map((t) => {
           const top = t.nodes.filter((n) => !n.parentKey).length;
+          const est = estimateMinutes(t.nodes);
           return (
             <li key={t.id} className="card wcard" data-testid="workout-item">
               <div className="wcard-head">
                 <span className="icon-tile"><Dumbbell size={24} aria-hidden="true" /></span>
                 <div className="grow"><h3>{t.name}</h3>
-                  <div className="chips"><span className="chip">{top} drill{top === 1 ? '' : 's'}</span>{t.nodes.length - top > 0 && <span className="chip">{t.nodes.length - top} sub-drills</span>}</div>
+                  <div className="chips"><span className="chip">{top} drill{top === 1 ? '' : 's'}</span>{est > 0 && <span className="chip"><Clock size={14} aria-hidden="true" /> ≈ {est} min</span>}<span className="chip">{lastLabel(t.id)}</span></div>
                 </div>
+                <button type="button" className="icon-btn" aria-label={`More actions for ${t.name}`} onClick={() => setMenu(t)} data-testid="workout-menu"><Ellipsis size={24} aria-hidden="true" /></button>
               </div>
               <div className="btn-grid">
                 <button type="button" className="btn secondary" onClick={() => setSchedule(t)} data-testid="schedule-workout"><CalendarPlus size={20} aria-hidden="true" /> Add to schedule</button>
                 <button type="button" className="btn secondary" onClick={() => props.go(`/train/workout/${t.id}`)} data-testid="edit-workout"><Pencil size={20} aria-hidden="true" /> Edit</button>
-                <button type="button" className="btn ghost" onClick={() => run(async () => { await duplicateTemplate(db, t.id); setToast({ text: `Duplicated “${t.name}”` }); })} data-testid="duplicate-workout"><Copy size={20} aria-hidden="true" /> Duplicate</button>
-                <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(t)} data-testid="delete-workout"><Trash2 size={20} aria-hidden="true" /> Delete</button>
               </div>
             </li>
           );
         })}
       </ul>
+      {menu && (
+        <Sheet title={menu.name} onClose={() => setMenu(null)} testId="workout-menu-sheet">
+          <ul className="plain menu-list">
+            <li><button type="button" className="list-row nav" onClick={() => { const t = menu; setMenu(null); props.go(`/train/workout/${t.id}`); }}><Pencil size={20} /> <span className="grow"><b>Edit workout</b></span></button></li>
+            <li><button type="button" className="list-row nav" data-testid="duplicate-workout" onClick={() => { const t = menu; setMenu(null); void run(async () => { const c = await duplicateTemplate(db, t.id); setToast({ text: `Duplicated “${t.name}”` }); props.go(`/train/workout/${c.id}`); }); }}><Copy size={20} /> <span className="grow"><b>Duplicate</b></span></button></li>
+            <li><button type="button" className="list-row nav" onClick={() => { const t = menu; setMenu(null); setSchedule(t); }}><CalendarPlus size={20} /> <span className="grow"><b>Add to schedule</b></span></button></li>
+            <li><button type="button" className="list-row nav danger-text" data-testid="delete-workout" onClick={() => { const t = menu; setMenu(null); setConfirm(t); }}><Trash2 size={20} /> <span className="grow"><b>Delete</b></span><small className="meta">Undo right after</small></button></li>
+          </ul>
+        </Sheet>
+      )}
       {confirm && (
         <Confirm title={`Delete “${confirm.name}”?`} body="The workout is removed from your library. Workouts already on your schedule (past or future) are NOT changed. You can undo right after."
           action="Delete workout" onCancel={() => setConfirm(null)}
-          onConfirm={() => run(async () => { const t = confirm; setConfirm(null); await setTemplateDeleted(db, t.id, true); setToast({ text: `Deleted “${t.name}”`, undo: () => void setTemplateDeleted(db, t.id, false) }); })} />
+          onConfirm={() => run(async () => { const t = confirm; setConfirm(null); await setTemplateDeleted(db, t.id, true); setToast({ text: `“${t.name}” deleted`, undo: () => void setTemplateDeleted(db, t.id, false) }); })} />
       )}
-      {schedule && <ScheduleSheet template={schedule} onClose={() => setSchedule(null)} onDone={(date) => { setSchedule(null); setToast({ text: `Added to ${date}` }); }} />}
-      {toast && <Toast text={toast.text} actionLabel={toast.undo ? 'Undo' : undefined} onAction={() => { toast.undo?.(); setToast(null); }} testId="train-toast" />}
+      {schedule && <AddToScheduleSheet template={schedule} onClose={() => setSchedule(null)} onDone={(r) => { setSchedule(null); setToast({ text: `Added to ${new Date(`${r.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}${r.start !== null ? ` · ${minutesToHhmm(r.start)}` : ''}`, view: r.date }); }} />}
+      {toast && <Toast text={toast.text} actionLabel={toast.undo ? 'Undo' : toast.view ? 'View' : undefined} onAction={() => { toast.undo?.(); if (toast.view) props.go(`/schedule/${toast.view}`); setToast(null); }} testId="train-toast" />}
     </>
-  );
-}
-
-function ScheduleSheet(props: { template: WorkoutTemplate; onClose: () => void; onDone: (date: string) => void }) {
-  const db = useDb();
-  const [date, setDate] = useState(todayLocal());
-  const [time, setTime] = useState('');
-  const [dur, setDur] = useState('60');
-  const [err, setErr] = useState<string | null>(null);
-  async function save() {
-    setErr(null);
-    const start = time ? hhmmToMinutes(time) : null;
-    if (time && start === null) { setErr('Start time is not valid.'); return; }
-    const d = dur.trim() ? Number(dur) : null;
-    if (dur.trim() && (!/^\d+$/.test(dur.trim()) || d! < 1 || d! > 1440)) { setErr('Duration must be 1–1440 minutes.'); return; }
-    try { await scheduleTemplate(db, { templateId: props.template.id, date, plannedStartMin: start, plannedDurationMin: d }); props.onDone(date); } catch (e) { setErr(friendlyMessage(e)); }
-  }
-  return (
-    <Sheet title={`Add “${props.template.name}” to schedule`} onClose={props.onClose} testId="schedule-sheet">
-      <label className="field"><span>Day (any week)</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="sched-date" /></label>
-      <div className="row2">
-        <label className="field"><span>Start time (optional)</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} data-testid="sched-time" /></label>
-        <label className="field"><span>Duration (min)</span><input inputMode="numeric" value={dur} onChange={(e) => setDur(e.target.value)} data-testid="sched-duration" /></label>
-      </div>
-      <p className="muted">A copy of this workout goes on that day. Editing the workout later won’t change it.</p>
-      {err && <p className="error" role="alert" data-testid="sched-error">{err}</p>}
-      <button type="button" className="btn primary wide" onClick={save} data-testid="sched-save">Add to schedule</button>
-    </Sheet>
   );
 }
 

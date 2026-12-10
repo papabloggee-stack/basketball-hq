@@ -60,7 +60,7 @@ export function LogScreen(props: { date: string; setDate: (d: string) => void; p
     try {
       await addShot(db, {
         date: props.date, category, locationId: locationId || null, shotTypeId: shotTypeId || null,
-        makes, attempts, contested: category === 'finishing' && contested ? contested === 'yes' : null,
+        makes, attempts, contested: category !== 'ft' && contested ? contested === 'yes' : null,
       });
       if (v.warning) setWarning(v.warning);
       setMakes('');
@@ -102,7 +102,7 @@ export function LogScreen(props: { date: string; setDate: (d: string) => void; p
             </select>
           </label>
         </div>
-        {category === 'finishing' && (
+        {category !== 'ft' && (
           <div className="seg small" role="radiogroup" aria-label="Contested or contact">
             <span className="seg-label">Contested / contact?</span>
             {(['', 'no', 'yes'] as const).map((v) => (

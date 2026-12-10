@@ -24,7 +24,7 @@ describe('storage: shot entries', () => {
       await expect(addShot(db, { ...base, makes: m!, attempts: a! }, tracker)).rejects.toThrow();
     }
     await expect(addShot(db, { ...base, date: '2026-02-30', makes: 1, attempts: 2 }, tracker)).rejects.toThrow();
-    await expect(addShot(db, { ...base, category: 'three', contested: true, makes: 1, attempts: 2 }, tracker)).resolves.not.toHaveProperty('contested');
+    await expect(addShot(db, { ...base, category: 'ft', contested: true, makes: 1, attempts: 2 }, tracker)).resolves.not.toHaveProperty('contested');
     expect(await db.shotEntries.count()).toBe(1); // only the valid last one
     expect(tracker.get().status).toBe('saved');
   });
@@ -56,12 +56,17 @@ describe('storage: shot entries', () => {
     expect(await shotsInRange(db, '2026-12-01', '2026-12-31')).toHaveLength(1);
   });
 
-  it('contested flag only on finishing', async () => {
+  it('open/contested flag applies to field-goal categories, never free throws', async () => {
     const { db, tracker } = await freshDb();
     const f = await addShot(db, { ...base, category: 'finishing', locationId: 'sys-loc-fin-left', contested: true, makes: 2, attempts: 5 }, tracker);
     expect((await db.shotEntries.get(f.id))!.contested).toBe(true);
-    const moved = await updateShot(db, f.id, { category: 'mid' }, tracker);
+    const t = await addShot(db, { ...base, category: 'three', locationId: 'sys-loc-3-top', contested: false, makes: 1, attempts: 2 }, tracker);
+    expect((await db.shotEntries.get(t.id))!.contested).toBe(false);
+    const moved = await updateShot(db, f.id, { category: 'ft' }, tracker);
     expect(moved.contested).toBeUndefined();
+    // open and contested at the same spot are separate keyed entries
+    const a = await addShot(db, { ...base, category: 'three', locationId: 'sys-loc-3-top', contested: true, makes: 1, attempts: 1 }, tracker);
+    expect(a.id).not.toBe(t.id);
   });
 });
 

@@ -132,3 +132,28 @@ describe('editing drills and historical workout instances', () => {
     expect((await workoutTables(db).templates.get(tpl.id))!.nodes.find((n) => n.key === 'e')!.name).toBe('Ballhandling');
   });
 });
+
+import { clockRange, estimateMinutes, findOverlaps } from '../../src/domain/workouts';
+
+describe('schedule overlap warning (PIXEL v1.1 §9.17)', () => {
+  const day = [
+    { title: 'Strength & conditioning', plannedStartMin: 17 * 60, plannedDurationMin: 60, deletedAt: null },
+    { title: 'No time set', plannedStartMin: null, plannedDurationMin: null, deletedAt: null },
+    { title: 'Deleted', plannedStartMin: 9 * 60, plannedDurationMin: 60, deletedAt: '2026-01-01T00:00:00Z' },
+  ] as never[];
+  it('detects overlap with a timed activity', () => {
+    expect(findOverlaps(day, 17 * 60 + 30, 30).map((a: { title: string }) => a.title)).toEqual(['Strength & conditioning']);
+  });
+  it('back-to-back is not an overlap; untimed, deleted and missing duration are ignored', () => {
+    expect(findOverlaps(day, 18 * 60, 30)).toEqual([]);
+    expect(findOverlaps(day, 16 * 60, 60)).toEqual([]);
+    expect(findOverlaps(day, 9 * 60, 30)).toEqual([]);
+    expect(findOverlaps(day, 17 * 60, null)).toEqual([]);
+    expect(findOverlaps(day, null, 30)).toEqual([]);
+  });
+  it('formats ranges and estimates durations', () => {
+    expect(clockRange(17 * 60, 60)).toBe('17:00–18:00');
+    expect(estimateMinutes([])).toBe(0);
+    expect(estimateMinutes([{ key: 'a', parentKey: null, category: 'three', setSize: 10 }])).toBe(5);
+  });
+});

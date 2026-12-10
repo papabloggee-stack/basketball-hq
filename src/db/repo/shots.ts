@@ -48,7 +48,7 @@ export function buildShot(input: NewShotInput): ShotEntry {
     makes: c.makes,
     attempts: c.attempts,
     ...(input.note ? { note: input.note } : {}),
-    ...(input.category === 'finishing' && input.contested != null ? { contested: input.contested } : {}),
+    ...(input.category !== 'ft' && input.contested != null ? { contested: input.contested } : {}),
   });
 }
 
@@ -71,7 +71,7 @@ export interface ShotKey {
 export function keyOf(r: Pick<ShotEntry, 'date' | 'context' | 'workoutId' | 'drillEntryId' | 'category' | 'locationId' | 'shotTypeId' | 'contested'>): ShotKey {
   return {
     date: r.date, context: r.context, workoutId: r.workoutId ?? null, drillEntryId: r.drillEntryId ?? null, category: r.category,
-    locationId: r.locationId ?? null, shotTypeId: r.shotTypeId ?? null, contested: r.category === 'finishing' ? (r.contested ?? null) : null,
+    locationId: r.locationId ?? null, shotTypeId: r.shotTypeId ?? null, contested: r.category !== 'ft' ? (r.contested ?? null) : null,
   };
 }
 
@@ -136,7 +136,7 @@ export function updateShot(db: BhqDb, id: string, patch: ShotPatch, tracker = sa
       if (!c.ok) throw new ValidationError(c.error);
       const { makes: _m, attempts: _a, ...rest } = patch;
       const next: ShotEntry = { ...cur, ...rest, makes: c.makes, attempts: c.attempts, updatedAt: nowIso() };
-      if (next.category !== 'finishing') delete next.contested;
+      if (next.category === 'ft') delete next.contested;
       assertValid(next);
       if (cur.date < today) {
         await db.editLog.add({ id: newId(), at: nowIso(), entity: 'shotEntry', entityId: id, op: 'update', before: cur });

@@ -65,8 +65,8 @@ export const shotEntrySchema = baseRecordSchema
     courtY: z.number().optional(),
   })
   .refine((r) => r.makes <= r.attempts, { message: "makes can't exceed attempts", path: ['makes'] })
-  .refine((r) => r.category === 'finishing' || r.contested == null, {
-    message: 'contested applies to finishing attempts only',
+  .refine((r) => r.category !== 'ft' || r.contested == null, {
+    message: 'contested (open/contested) does not apply to free throws',
     path: ['contested'],
   });
 

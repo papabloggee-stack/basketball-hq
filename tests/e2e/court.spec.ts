@@ -67,3 +67,29 @@ test.describe('Half-court shot chart (built after Gate A)', () => {
     await expect(page.getByTestId('court-pct')).toHaveText('45.0%');
   });
 });
+
+test('tracker header: Open/Contested toggle (one tap), "+ Set of N", header "+ Log" pill hidden on tracker and builder', async ({ page }) => {
+  await openApp(page, '/');
+  await expect(page.getByTestId('log-pill')).toBeVisible();
+  await expect(page.getByTestId('fab-log')).toHaveCount(0);
+  for (const t of ['schedule', 'train', 'stats', 'more']) { await page.getByTestId(`tab-${t}`).click(); await expect(page.getByTestId('log-pill')).toBeVisible(); }
+  await go(page, '/track');
+  await expect(page.getByTestId('log-pill')).toHaveCount(0);
+  await expect(page.getByTestId('trk-open')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('enter-set')).toContainText(/\+ Set of \d+/);
+  // 3 open makes, then ONE tap to Contested and 2 more shots: separate keyed entries
+  await page.getByTestId('make').click(); await page.getByTestId('make').click(); await page.getByTestId('miss').click();
+  await waitSaved(page);
+  await page.getByTestId('trk-contested-on').click();
+  await expect(page.getByTestId('trk-contested-on')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('miss').click(); await page.getByTestId('make').click();
+  await waitSaved(page);
+  await go(page, '/log');
+  await expect(page.getByTestId('entries')).toContainText('contested');
+  await expect(page.getByTestId('entries')).toContainText('66.7%');
+  await expect(page.getByTestId('entries')).toContainText('50.0%');
+  // builder hides the pill too
+  await go(page, '/train/workouts');
+  await page.getByTestId('add-workout').click();
+  await expect(page.getByTestId('log-pill')).toHaveCount(0);
+});

@@ -129,3 +129,34 @@ export function hhmmToMinutes(s: string): number | null {
   const h = +m[1]!, mi = +m[2]!;
   return h < 24 && mi < 60 ? h * 60 + mi : null;
 }
+
+/** Minutes [start, end) a timed activity occupies, or null if it has no start/duration (cannot overlap-check). */
+export function activitySpan(a: Pick<Activity, 'plannedStartMin' | 'plannedDurationMin'>): [number, number] | null {
+  if (a.plannedStartMin === null || a.plannedDurationMin === null || a.plannedDurationMin <= 0) return null;
+  return [a.plannedStartMin, a.plannedStartMin + a.plannedDurationMin];
+}
+
+/** Activities (live, same day) whose time overlaps [start, start+duration). Soft warning only; never blocks adding. */
+export function findOverlaps<T extends Pick<Activity, 'plannedStartMin' | 'plannedDurationMin' | 'deletedAt'>>(existing: readonly T[], start: number | null, duration: number | null): T[] {
+  const mine = activitySpan({ plannedStartMin: start, plannedDurationMin: duration });
+  if (!mine) return [];
+  return existing.filter((a) => {
+    if (a.deletedAt) return false;
+    const s = activitySpan(a);
+    return !!s && s[0] < mine[1] && mine[0] < s[1];
+  });
+}
+
+/** Rough duration of a workout template, shown with "≈": shooting sets ≈ 8 s/shot + 1 min transition; check-off-only drill 8 min. */
+export function estimateMinutes(nodes: readonly Pick<TemplateNode, 'key' | 'parentKey' | 'category' | 'setSize'>[]): number {
+  let total = 0;
+  for (const n of nodes) {
+    if (nodes.some((k) => k.parentKey === n.key)) continue; // parents are the sum of their sub-drills
+    total += n.category ? Math.max(1, Math.ceil((n.setSize * 8) / 60) + 1) : 8;
+  }
+  return nodes.length ? Math.max(5, Math.round(total / 5) * 5) : 0;
+}
+
+export function clockRange(startMin: number, durationMin: number): string {
+  return `${minutesToHhmm(startMin % 1440)}–${minutesToHhmm((startMin + durationMin) % 1440)}`;
+}

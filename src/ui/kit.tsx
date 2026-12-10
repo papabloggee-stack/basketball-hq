@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { validateSetSize } from '../domain/court';
+import { X } from './icons';
 
 /** Bottom sheet (Android Back closes it via a pushed history entry). */
 export function Sheet(props: { title: string; onClose: () => void; children: ReactNode; testId?: string }) {
@@ -10,7 +11,11 @@ export function Sheet(props: { title: string; onClose: () => void; children: Rea
     window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('popstate', onPop);
-      if (!closed.current && history.state?.bhqSheet) history.back();
+      if (!closed.current && history.state?.bhqSheet) {
+        // The popstate caused by this self-close must not close a sheet that opens in its place: swallow it once.
+        window.addEventListener('popstate', (e) => e.stopImmediatePropagation(), { capture: true, once: true });
+        history.back();
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -18,6 +23,7 @@ export function Sheet(props: { title: string; onClose: () => void; children: Rea
     <div className="scrim" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={props.title} data-testid={props.testId}>
         <div className="grab" aria-hidden="true" />
+        <button type="button" className="icon-btn sheet-x" aria-label="Close" onClick={props.onClose} data-testid="sheet-close"><X size={24} aria-hidden="true" /></button>
         <h2>{props.title}</h2>
         {props.children}
       </div>
@@ -53,7 +59,11 @@ export function EmptyState(props: { title: string; body: string; children?: Reac
   );
 }
 
+/** Auto-hides after 6 s (PIXEL: "Undo for 6 s"). */
 export function Toast(props: { text: string; actionLabel?: string; onAction?: () => void; testId?: string }) {
+  const [gone, setGone] = useState(false);
+  useEffect(() => { setGone(false); const t = window.setTimeout(() => setGone(true), 6000); return () => window.clearTimeout(t); }, [props.text]);
+  if (gone) return null;
   return (
     <div className="toast" role="status" data-testid={props.testId}>
       <span>{props.text}</span>

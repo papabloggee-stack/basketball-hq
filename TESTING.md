@@ -1,11 +1,11 @@
 # Basketball HQ 2.0 — Testing
 
-Last full run: **11 Dec 2026, ~00:25 (Moscow time, UTC+3)**, on FORGE's build box. Commands and actual results:
+Last full run: **11 Dec 2026, ~01:05 (Moscow time, UTC+3), after the PIXEL v1.1 changes**, on FORGE's build box. Commands and actual results:
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit (Vitest + fake IndexedDB) | `npx vitest run` | **67 passed, 0 failed** (9 files) |
-| End-to-end (Playwright, Chromium, Pixel 7 emulation) | `npm run build:e2e && npx playwright test` | **15 passed, 0 failed** |
+| Unit (Vitest + fake IndexedDB) | `npx vitest run` | **70 passed, 0 failed** (9 files) |
+| End-to-end (Playwright, Chromium, Pixel 7 emulation) | `npm run build:e2e && npx playwright test` | **17 passed, 0 failed** |
 
 ## What the end-to-end tests cover
 - **Gate A persistence:** data survives reload and closing/reopening the browser; "no data" shown as "—", never 0%; invalid input (makes > attempts, non-numbers) rejected and nothing saved; stats worked example correct; works offline; delete → Undo survives reload.
@@ -13,8 +13,14 @@ Last full run: **11 Dec 2026, ~00:25 (Moscow time, UTC+3)**, on FORGE's build bo
 - **Gate A update:** new service worker + new build + additive database migration keeps all data.
 - **Court:** shooter's view (right corner on screen-right), hoop at top, orientation label, "—" for no data, grey hatched small samples (<20 shots), table edits save, invalid edit rejected.
 - **Workouts:** build a workout, add/rename/edit drill & sub-drill (set size, stat fields), reorder, duplicate, delete with confirm, schedule on a past date, edit that past instance (rename, reps/RPE with validation, tick sub-drill → parent done), all survives reload; the saved template is not changed by instance edits.
-- **Mobile layout:** every main screen (Home, Schedule, Train, Stats, More, Log, Data, Settings, quick tracker): no horizontal scroll, controls ≥ 48 px tall (the header save pill is 36 px with a 48 px tap area and is excluded), `viewport-fit=cover`, tab bar uses `env(safe-area-inset-bottom)`.
-- **Screenshot pass** (390×844): data entered through the real UI, screenshots in `../app-screens/`.
+- **PIXEL v1.1 (new):** tracker header Open/Contested toggle is one tap and logs open and contested shots as separate entries at the same spot; the quick-log button reads "+ Set of N"; the "+ Log" pill is in the header on the five tab screens and absent on the tracker and builder (the floating button is gone); per-drill set-size chip (−/+ and the set-size sheet) saves; Add to schedule shows "Overlaps Strength & conditioning" when times overlap and "Add anyway" still adds.
+- **Unit (new):** overlap detection (overlap, back-to-back, untimed, deleted, missing duration), duration estimate, contested allowed for 3PT/mid/finishing and rejected for free throws. Trend arrows need ≥ 50 attempts in both periods and FG% excludes FT (already covered by `stats.test.ts`).
+- **Mobile layout:** every main screen (Home, Schedule, Train, Stats, More, Log, Data, Settings, quick tracker): no horizontal scroll, controls ≥ 48 px tall (the header save pill is 36 px with a 48 px tap area and is excluded), `viewport-fit=cover`, bottom bars use `calc(16px + env(safe-area-inset-bottom, 0px))`, viewport meta has `interactive-widget=resizes-content` (PIXEL §14.4).
+- **Screenshot pass** (390×844): data entered through the real UI, 28 screenshots in `../app-screens/`. Side-by-side images against PIXEL's mockups are in `../app-screens/compare/` (PIXEL left, app right; 19 pairs, made with a Pillow script, eyeballed, not pixel-diffed).
+
+## Test-harness notes
+- `npx playwright test` serves the existing `dist/` build. Run `npm run build:e2e` first, or you are testing a stale build (this happened once during this round).
+- A sheet that closes by itself calls `history.back()`; that popstate is now swallowed so it can't close a sheet opened in its place (found by the builder ⋯ menu → Add sub-drill test).
 
 ## Not tested yet
 - A real Android phone (Raman's Vivo / Chrome). Emulation is not the same as a device — vibration, install-to-home-screen and the gesture-bar inset need a real phone.

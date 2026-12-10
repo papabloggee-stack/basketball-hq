@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { BhqDb } from '../db/db';
-import { todayLocal } from '../domain/dates';
+import { isLocalDate, todayLocal } from '../domain/dates';
 import type { ShotCategory } from '../domain/types';
 import { useAppUpdate } from '../pwa/useUpdate';
 import { DbContext } from './context';
@@ -58,17 +58,17 @@ export function App({ db }: { db: BhqDb }) {
   useEffect(() => { setCourtMode(getCourtMode()); }, []);
 
   useEffect(() => {
-    const onHash = () => setRoute(parseRoute(location.hash));
+    const onHash = () => { const r = parseRoute(location.hash); setRoute(r); if (r.parts[0] === 'schedule' && isLocalDate(r.parts[1])) setDate(r.parts[1]); };
     const onGone = () => setDbGone(true);
     window.addEventListener('hashchange', onHash);
     window.addEventListener('bhq-db-versionchange', onGone);
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('bhq-db-versionchange', onGone); };
   }, []);
-  const nav = (path: string) => { location.hash = path; setRoute(parseRoute(location.hash)); window.scrollTo(0, 0); };
+  const nav = (path: string) => { location.hash = path; const r = parseRoute(location.hash); setRoute(r); if (r.parts[0] === 'schedule' && isLocalDate(r.parts[1])) setDate(r.parts[1]); window.scrollTo(0, 0); };
 
   const p = route.parts;
   const fullScreen = p[0] === 'track' || (p[0] === 'train' && p[1] === 'workout') || p[0] === 'log' || (p[0] === 'more' && !!p[1]);
-  const showFab = !fullScreen && route.tab !== 'more';
+  const showLog = !fullScreen && !logOpen; // header "+ Log" pill: five tab screens only (PIXEL v1.1 §6.8)
   let title = '';
   let back: (() => void) | null = null;
   let screen: ReactNode = null;
@@ -99,10 +99,11 @@ export function App({ db }: { db: BhqDb }) {
 
   return (
     <DbContext.Provider value={db}>
-      <div className={`shell ${fullScreen ? 'full' : ''} ${showFab ? 'has-fab' : ''}`} data-testid="app-shell" data-route={p.join('/')}>
+      <div className={`shell ${fullScreen ? 'full' : ''}`} data-testid="app-shell" data-route={p.join('/')}>
         <header className="topbar">
           {back && <button type="button" className="icon-btn" aria-label="Back" onClick={back} data-testid="back"><ArrowLeft size={24} aria-hidden="true" /></button>}
           {title ? <h1 className="topbar-title">{title}</h1> : <Wordmark />}
+          {showLog && <button type="button" className="log-pill" onClick={() => setLogOpen(true)} data-testid="log-pill"><Plus size={18} aria-hidden="true" strokeWidth={2.4} /> Log</button>}
           <SaveStatus onClick={() => nav('/more/data')} />
         </header>
         {upd.needRefresh && (
@@ -119,9 +120,6 @@ export function App({ db }: { db: BhqDb }) {
         <main>
           <ErrorBoundary db={db}>{screen}</ErrorBoundary>
         </main>
-        {showFab && (
-          <button type="button" className="fab" onClick={() => setLogOpen(true)} data-testid="fab-log"><Plus size={24} aria-hidden="true" /> Log</button>
-        )}
         {!fullScreen && (
           <nav className="tabbar" aria-label="Main">
             {TABS.map(({ id, label, Icon }) => (

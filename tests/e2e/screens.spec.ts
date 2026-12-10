@@ -25,7 +25,7 @@ test('screenshot pass of main screens', async ({ page }) => {
   await page.getByTestId('add-workout').click();
   await page.getByTestId('builder-name').fill('Individual shooting');
   const addDrill = async (name: string, opts: { cat?: string; size?: string; stats?: string[]; parent?: number } = {}) => {
-    if (opts.parent !== undefined) await page.getByTestId('builder-drill').nth(opts.parent).getByTestId('node-add-sub').click();
+    if (opts.parent !== undefined) { await page.getByTestId('builder-drill').nth(opts.parent).getByTestId('node-menu').click(); await page.getByTestId('node-add-sub').click(); }
     else await page.getByTestId('builder-add-drill').click();
     await page.getByTestId('picker-blank').click();
     await page.getByTestId('node-name').fill(name);
@@ -40,15 +40,37 @@ test('screenshot pass of main screens', async ({ page }) => {
   for (const s of ['Left corner', 'Top of the key', 'Right corner']) await addDrill(s, { cat: 'three', parent: 1 });
   await addDrill('Free throws', { cat: 'ft', size: '20' });
   await addDrill('Ballhandling', { stats: ['reps', 'rpe'] });
+  await page.evaluate(() => { window.scrollTo(0, 0); document.querySelectorAll('*').forEach((e) => { if (e.scrollTop) e.scrollTop = 0; }); });
   await shot(page, '03-workout-builder');
-  await page.getByTestId('builder-back').click();
+  await page.getByTestId('builder-drill').nth(2).getByTestId('node-size-open').click();
+  await shot(page, '22-builder-set-size-sheet');
+  await page.getByTestId('setsize-use').click();
+  await page.getByTestId('builder-drill').nth(1).getByTestId('node-menu').click();
+  await shot(page, '23-builder-drill-menu');
+  await page.goBack();
+  await page.getByTestId('builder-add-drill').click();
+  await shot(page, '24-builder-add-drill-picker');
+  await page.goBack();
+  await page.getByTestId('builder-save').click();
   await shot(page, '04-train-workouts');
+  await page.getByTestId('workout-menu').click();
+  await shot(page, '27-train-workout-menu');
+  await page.goBack();
   await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(today());
   await page.getByTestId('sched-time').fill('16:00');
   await shot(page, '05-add-to-schedule-sheet');
   await page.getByTestId('sched-save').click();
   await waitSaved(page);
+  await shot(page, '28-train-after-add-toast');
+  await expect(page.getByTestId('train-toast')).toHaveCount(0, { timeout: 15000 });
+  // second, overlapping add to show the non-blocking warning
+  await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('sched-date').fill(today());
+  await page.getByTestId('sched-time').fill('16:15');
+  await expect(page.getByTestId('overlap-warning')).toBeVisible();
+  await shot(page, '25-add-to-schedule-overlap-warning');
+  await page.goBack();
 
   // Warm-up done, then log the corners in the tracker
   await go(page, '/train/today');
@@ -69,7 +91,7 @@ test('screenshot pass of main screens', async ({ page }) => {
   await go(page, '/');
   await shot(page, '08-home');
   await shot(page, '09-home-full', true);
-  await page.getByTestId('fab-log').click();
+  await page.getByTestId('log-pill').click();
   await shot(page, '10-log-sheet');
   await page.keyboard.press('Escape');
   await page.goBack();
@@ -99,4 +121,6 @@ test('screenshot pass of main screens', async ({ page }) => {
   await shot(page, '20-log-and-correct');
   await go(page, '/track');
   await shot(page, '21-quick-shot-set');
+  await page.getByTestId('trk-contested-on').click();
+  await shot(page, '26-tracker-contested-toggle');
 });
