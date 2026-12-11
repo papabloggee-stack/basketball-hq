@@ -2,14 +2,19 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { todayLocal } from '../domain/dates';
 import { CATEGORY_LABEL, SHOT_CATEGORIES, type ShotCategory } from '../domain/types';
-import { STAT_FIELDS, STAT_LABEL, estimateMinutes, minutesToHhmm, type Drill, type StatField, type WorkoutTemplate } from '../domain/workouts';
+import {
+  DRILL_KINDS, DRILL_KIND_LABEL, STAT_FIELDS, STAT_LABEL, WORKOUT_CATEGORIES, WORKOUT_CATEGORY_LABEL, estimateMinutes, groupOf, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm,
+  type Drill, type DrillKind, type StatField, type WorkoutCategory, type WorkoutTemplate,
+} from '../domain/workouts';
+import { CategoryChip, CategoryIcon, CategoryTile } from './categoryIcons';
+import { DrillEditor } from './DrillEditor';
 import { friendlyMessage } from '../db/errors';
 import { addDrill, createTemplate, duplicateTemplate, setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
-import { Confirm, EmptyState, SetSizePicker, Sheet, Toast } from './kit';
+import { Confirm, EmptyState, Sheet, Toast } from './kit';
 import { useTodayWorkouts } from './homeData';
 import { WorkoutInstance } from './ScheduleScreen';
-import { CalendarPlus, Clock, Copy, Dumbbell, Ellipsis, Pencil, Plus, Target, Trash2 } from './icons';
+import { CalendarPlus, Clock, Copy, Ellipsis, Pencil, Plus, Target, Trash2 } from './icons';
 import { AddToScheduleSheet } from './AddToSchedule';
 
 type Section = 'today' | 'workouts' | 'drills';
@@ -46,7 +51,7 @@ function TodayTrain(props: { go: (r: string) => void }) {
       )}
       {today?.map((w) => (
         <div key={w.workout.id} className="card wcard" data-testid="today-workout">
-          <div className="card-head"><h3>{w.workout.title}</h3><span className="meta">{w.doneTop} of {w.topLevel.length} drills</span></div>
+          <div className="card-head"><span className="head-with-icon"><CategoryTile category={w.category} size="sm" testId="today-cat" /><h3>{w.workout.title}</h3></span><span className="meta">{w.doneTop} of {w.topLevel.length} drills</span></div>
           <div className="progress"><i style={{ width: `${w.topLevel.length ? (w.doneTop / w.topLevel.length) * 100 : 0}%` }} /></div>
           <WorkoutInstance workoutId={w.workout.id} go={props.go} />
         </div>
@@ -70,17 +75,31 @@ function WorkoutList(props: { go: (r: string) => void }) {
   const [schedule, setSchedule] = useState<WorkoutTemplate | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void; view?: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [filter, setFilter] = useState<WorkoutCategory | 'all'>('all');
   const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); } catch (e) { setErr(friendlyMessage(e)); } };
-  const sorted = [...templates].sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? '') || a.name.localeCompare(b.name));
+  const catOf = (t: WorkoutTemplate) => inferWorkoutCategory(t.category, t.nodes);
+  const counts = Object.fromEntries(WORKOUT_CATEGORIES.map((c) => [c, templates.filter((t) => catOf(t) === c).length])) as Record<WorkoutCategory, number>;
+  const sorted = [...templates].filter((t) => filter === 'all' || catOf(t) === filter).sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? '') || a.name.localeCompare(b.name));
   const lastLabel = (id: string) => { const d = lastUsed.get(id); if (!d) return 'Not used yet'; return d === todayLocal() ? 'Last used: Today' : `Last used: ${new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`; };
 
   return (
     <>
       <div className="section-head">
         <div><span className="overline accent">Workout library</span><h2>{templates.length} saved workout{templates.length === 1 ? '' : 's'}</h2></div>
-        <button type="button" className="btn primary" data-testid="add-workout" onClick={() => run(async () => { const t = await createTemplate(db, 'New workout'); props.go(`/train/workout/${t.id}`); })}><Plus size={20} aria-hidden="true" /> Add workout</button>
+        <button type="button" className="btn primary" data-testid="add-workout" onClick={() => run(async () => { const t = await createTemplate(db, 'New workout', undefined, filter === 'all' ? undefined : filter); props.go(`/train/workout/${t.id}`); })}><Plus size={20} aria-hidden="true" /> Add workout</button>
       </div>
+      {templates.length > 0 && (
+        <div className="cat-filter" role="radiogroup" aria-label="Filter by type" data-testid="workout-filter">
+          <button type="button" role="radio" aria-checked={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')} data-testid="filter-all">All <b className="num">{templates.length}</b></button>
+          {WORKOUT_CATEGORIES.map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={filter === c} className={`c-${c} ${filter === c ? 'on' : ''}`} onClick={() => setFilter(c)} data-testid={`filter-${c}`} aria-label={`${WORKOUT_CATEGORY_LABEL[c]} (${counts[c]})`}>
+              <CategoryIcon category={c} size={20} /> <b className="num">{counts[c]}</b>
+            </button>
+          ))}
+        </div>
+      )}
       {err && <p className="error" role="alert">{err}</p>}
+      {templates.length > 0 && sorted.length === 0 && <p className="empty" data-testid="filter-empty">No {filter !== 'all' ? WORKOUT_CATEGORY_LABEL[filter].toLowerCase() : ''} workouts yet. Tap Add workout to build one.</p>}
       {templates.length === 0 && <EmptyState title="No saved workouts yet" body="Build your own workouts from drills. Nothing is pre-filled — you decide every drill, set size and stat." testId="workouts-empty" />}
       <ul className="plain" data-testid="workout-list">
         {sorted.map((t) => {
@@ -89,9 +108,10 @@ function WorkoutList(props: { go: (r: string) => void }) {
           return (
             <li key={t.id} className="card wcard" data-testid="workout-item">
               <div className="wcard-head">
-                <span className="icon-tile"><Dumbbell size={24} aria-hidden="true" /></span>
+                <CategoryTile category={catOf(t)} testId="workout-cat" />
                 <div className="grow"><h3>{t.name}</h3>
-                  <div className="chips"><span className="chip">{top} drill{top === 1 ? '' : 's'}</span>{est > 0 && <span className="chip"><Clock size={14} aria-hidden="true" /> ≈ {est} min</span>}<span className="chip">{lastLabel(t.id)}</span></div>
+                  {t.description?.trim() && <p className="meta wfocus">{t.description}</p>}
+                  <div className="chips"><CategoryChip category={catOf(t)} /><span className="chip">{top} drill{top === 1 ? '' : 's'}</span>{(t.targetMinutes || est > 0) && <span className="chip"><Clock size={14} aria-hidden="true" /> {t.targetMinutes ? `${t.targetMinutes}` : `≈ ${est}`} min</span>}<span className="chip">{lastLabel(t.id)}</span></div>
                 </div>
                 <button type="button" className="icon-btn" aria-label={`More actions for ${t.name}`} onClick={() => setMenu(t)} data-testid="workout-menu"><Ellipsis size={24} aria-hidden="true" /></button>
               </div>
@@ -154,6 +174,7 @@ function DrillLibrary() {
   const drills = useLiveQuery(() => tb.drills.orderBy('name').toArray(), [], [] as Drill[]);
   const [name, setName] = useState('');
   const [cat, setCat] = useState<ShotCategory | null>('three');
+  const [kind, setKind] = useState<DrillKind>('shooting');
   const [err, setErr] = useState<string | null>(null);
   const [edit, setEdit] = useState<Drill | null>(null);
   const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); } catch (e) { setErr(friendlyMessage(e)); } };
@@ -162,15 +183,25 @@ function DrillLibrary() {
       <div className="card">
         <h2>New drill</h2>
         <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. One-dribble pull-ups" data-testid="new-drill-name" /></label>
-        <label className="field"><span>Shooting</span><CategorySelect value={cat} onChange={setCat} /></label>
-        <button type="button" className="btn primary wide" onClick={() => run(async () => { await addDrill(db, { name, category: cat }); setName(''); })} data-testid="new-drill-save">Add drill</button>
+        <div className="seg kind-seg" role="radiogroup" aria-label="Drill type">
+          {DRILL_KINDS.map((k) => <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); if (k === 'shooting' && !cat) setCat('three'); }} data-testid={`new-drill-kind-${k}`}>{DRILL_KIND_LABEL[k]}</button>)}
+        </div>
+        {kind === 'shooting' && <label className="field"><span>Shooting</span><CategorySelect value={cat} onChange={(c) => { setCat(c); if (!c) setKind('skill'); }} /></label>}
+        {kind === 'lift' && <p className="meta">Starts as 3 × 8. Tap Edit after adding to set reps, weight and rest.</p>}
+        <button type="button" className="btn primary wide" onClick={() => run(async () => {
+          if (kind === 'lift') await addDrill(db, { name, category: null, kind: 'lift', group: 'gym', lift: { sets: 3, reps: '8', weightKg: null, restSec: 90 } });
+          else if (kind === 'skill') await addDrill(db, { name, category: null, kind: 'skill' });
+          else await addDrill(db, { name, category: cat, kind: 'shooting' });
+          setName('');
+        })} data-testid="new-drill-save">Add drill</button>
         {err && <p className="error" role="alert">{err}</p>}
       </div>
       {drills.length === 0 && <EmptyState title="Drill library is empty" body="Drills you add here can be reused in any workout." />}
       <ul className="plain" data-testid="drill-list">
         {drills.map((d) => (
           <li key={d.id} className={`card drill-item ${d.deletedAt ? 'archived' : ''}`} data-testid="drill-item">
-            <div><b>{d.name}</b><div className="muted">{d.category ? CATEGORY_LABEL[d.category] : 'Check-off'} · set of {d.setSize}{d.statFields?.length ? ` · ${d.statFields.map((f) => STAT_LABEL[f]).join(', ')}` : ''}</div></div>
+            <CategoryTile category={groupOf(d)} size="sm" testId="drill-cat" />
+            <div className="grow"><b>{d.name}</b><div className="muted">{kindOf(d) === 'lift' ? `Gym lift · ${liftTargetText(d.lift)}` : d.category ? `${CATEGORY_LABEL[d.category]} · set of ${d.setSize}` : d.targetMinutes ? `Timed · ${d.targetMinutes} min` : 'Check-off'}{d.statFields?.length ? ` · ${d.statFields.map((f) => STAT_LABEL[f]).join(', ')}` : ''}</div></div>
             <div className="row-actions">
               <button type="button" className="btn secondary" onClick={() => setEdit(d)} data-testid="edit-drill">Edit</button>
               <button type="button" className="btn ghost" onClick={() => run(() => setDrillDeleted(db, d.id, !d.deletedAt))}>{d.deletedAt ? 'Restore' : 'Archive'}</button>
@@ -184,24 +215,13 @@ function DrillLibrary() {
 }
 
 function DrillEditSheet(props: { drill: Drill; onClose: () => void; save: (p: Partial<Drill>) => Promise<void> }) {
-  const [name, setName] = useState(props.drill.name);
-  const [cat, setCat] = useState(props.drill.category);
-  const [size, setSize] = useState(props.drill.setSize);
-  const [stats, setStats] = useState<StatField[]>(props.drill.statFields ?? []);
-  const [desc, setDesc] = useState(props.drill.description);
-  const [err, setErr] = useState<string | null>(null);
+  const d = props.drill;
   return (
     <Sheet title="Edit drill" onClose={props.onClose} testId="drill-sheet">
-      <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} data-testid="drill-edit-name" /></label>
-      <label className="field"><span>Shooting</span><CategorySelect value={cat} onChange={setCat} /></label>
-      <label className="field"><span>Default shots per spot</span></label>
-      <SetSizePicker value={size} onChange={setSize} testId="drill-setsize" />
-      <label className="field"><span>Extra stats</span></label>
-      <StatFieldPicker value={stats} onChange={setStats} testId="drill-stats" />
-      <label className="field"><span>Notes</span><input value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
-      {err && <p className="error" role="alert">{err}</p>}
       <p className="muted">Changes apply to future use. Workouts already built or scheduled keep their own copy.</p>
-      <button type="button" className="btn primary wide" data-testid="drill-edit-save" onClick={async () => { try { await props.save({ name, category: cat, setSize: size, statFields: stats, description: desc }); props.onClose(); } catch (e) { setErr(friendlyMessage(e)); } }}>Save drill</button>
+      <DrillEditor node={{ name: d.name, category: d.category, setSize: d.setSize, statFields: d.statFields, notes: d.description, kind: d.kind, group: d.group, lift: d.lift, targetMinutes: d.targetMinutes }}
+        onClose={props.onClose}
+        onSave={(p) => props.save({ name: p.name, category: p.category ?? null, ...(p.setSize !== undefined ? { setSize: p.setSize } : {}), statFields: p.statFields, description: p.notes ?? '', kind: p.kind, group: p.group, lift: p.lift, targetMinutes: p.targetMinutes })} />
     </Sheet>
   );
 }

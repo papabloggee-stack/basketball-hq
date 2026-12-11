@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { addDays, todayLocal, weekStartOf } from '../domain/dates';
 import { aggregate, compareTrend, formatPct, summarize, type Agg } from '../domain/stats';
 import { normalizeWidgets, type HomeWidgetId, type ShotCategory, type ShotEntry } from '../domain/types';
-import { minutesToHhmm, type Activity, type Workout } from '../domain/workouts';
+import { inferWorkoutCategory, minutesToHhmm, type Activity, type DrillEntry, type Workout, type WorkoutCategory } from '../domain/workouts';
+import { CategoryTile } from './categoryIcons';
 import { spotState } from '../domain/court';
 import { updateSettings } from '../db/repo/settings';
 import { setActivityStatus, workoutTables } from '../db/repo/workouts';
@@ -77,7 +78,7 @@ function Hero(props: { go: (r: string) => void }) {
           <span className="overline accent">{hero.started ? `In progress · drill ${hero.next!.index} of ${hero.topLevel.length}` : 'Today'}</span>
           {(a.plannedStartMin !== null || a.plannedDurationMin) && <span className="chip">{[a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : null, a.plannedDurationMin ? `${a.plannedDurationMin} min` : null].filter(Boolean).join(' · ')}</span>}
         </div>
-        <h2 className="hero-title">{hero.workout.title}</h2>
+        <div className="hero-head"><CategoryTile category={hero.category} testId="hero-cat" /><h2 className="hero-title">{hero.workout.title}</h2></div>
         <p className="meta">Next: {hero.next!.entry.parentId ? `${hero.entries.find((e) => e.id === hero.next!.entry.parentId)?.name} → ` : ''}{hero.next!.entry.name}</p>
         <div className="progress-row"><div className="progress"><i style={{ width: `${pctDone * 100}%` }} /></div><span className="meta">{hero.doneTop} of {hero.topLevel.length} drills</span></div>
         <button type="button" className="btn primary xl" onClick={() => props.go(resumeRoute(hero))} data-testid="hero-resume"><Play size={24} aria-hidden="true" /> {hero.started ? 'Resume logging' : 'Start workout'}</button>
@@ -104,6 +105,16 @@ function TodayWidget(props: { go: (r: string) => void }) {
   const db = useDb();
   const today = todayLocal();
   const acts = useLiveQuery(() => workoutTables(db).activities.where('date').equals(today).filter((a) => !a.deletedAt).toArray(), [today], [] as Activity[]);
+  const cats = useLiveQuery(async () => {
+    const m = new Map<string, WorkoutCategory>();
+    for (const a of acts) {
+      if (!a.workoutId) continue;
+      const w = (await workoutTables(db).workouts.get(a.workoutId)) as Workout | undefined;
+      const es = ((await workoutTables(db).entries.where('workoutId').equals(a.workoutId).toArray()) as DrillEntry[]).filter((e) => !e.deletedAt);
+      m.set(a.id, inferWorkoutCategory(w?.category, es));
+    }
+    return m;
+  }, [acts], new Map<string, WorkoutCategory>());
   const list = [...acts].sort((a, b) => (a.plannedStartMin ?? 9999) - (b.plannedStartMin ?? 9999));
   const done = list.filter((a) => a.status === 'completed').length;
   return (
@@ -115,6 +126,7 @@ function TodayWidget(props: { go: (r: string) => void }) {
               <button type="button" className={`cbox ${a.status === 'completed' ? 'done' : ''}`} role="checkbox" aria-checked={a.status === 'completed'} aria-label={`Mark ${a.title} done`}
                 onClick={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')}><i>{a.status === 'completed' && <Check size={18} aria-hidden="true" />}</i></button>
               <span className="tl-time num">{a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : '—'}</span>
+              {cats.get(a.id) && <CategoryTile category={cats.get(a.id)!} size="xs" testId="today-act-cat" />}
               <span className="tl-title">{a.title}{a.status === 'skipped' && <small> · skipped</small>}</span>
             </li>
           ))}

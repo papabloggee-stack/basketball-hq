@@ -3,7 +3,11 @@ import { isLocalDate, todayLocal, weekStartOf } from '../../domain/dates';
 import { newId, nowIso } from '../../domain/ids';
 import type { ShotCategory } from '../../domain/types';
 import { MAX_SET_SIZE, MIN_SET_SIZE } from '../../domain/types';
-import { STAT_FIELDS, STAT_MAX, STAT_MIN, type Activity, type ActivityStatus, type Drill, type DrillEntry, type StatField, type TemplateNode, type Workout, type WorkoutTemplate } from '../../domain/workouts';
+import {
+  DRILL_KINDS, LIFT_LIMITS, STAT_FIELDS, STAT_MAX, STAT_MIN, inferWorkoutCategory, isWorkoutCategory,
+  type Activity, type ActivityStatus, type Drill, type DrillEntry, type DrillShape, type StatField, type TemplateNode, type Workout, type WorkoutCategory, type WorkoutTemplate,
+} from '../../domain/workouts';
+import { checkLiftTarget } from '../../domain/lifts';
 import type { BhqDb } from '../db';
 import { ValidationError } from '../errors';
 import { saveTracker } from '../saveTracker';
@@ -34,21 +38,48 @@ function checkSetSize(n: number): number {
   return n;
 }
 
+/**
+ * Validate + normalise the FSE-5 drill fields (kind / group / lift / minutes). Older records have none of them and pass unchanged.
+ * Rules: a gym lift has no shot category and needs a lift target; a shooting drill needs a shot category.
+ */
+export function checkShape<T extends DrillShape>(n: T, shotCategory: ShotCategory | null): T {
+  if (n.kind !== undefined && !(DRILL_KINDS as readonly string[]).includes(n.kind)) throw new ValidationError(`Unknown drill type ${String(n.kind)}`);
+  if (n.group !== undefined && !isWorkoutCategory(n.group)) throw new ValidationError(`Unknown category ${String(n.group)}`);
+  const kind = n.kind ?? (shotCategory ? 'shooting' : 'skill');
+  if (kind === 'lift') {
+    if (shotCategory) throw new ValidationError('A gym lift cannot also be a shooting drill.');
+    if (!n.lift) throw new ValidationError('Add sets and reps for the gym lift.');
+    const e = checkLiftTarget(n.lift);
+    if (e) throw new ValidationError(e);
+  }
+  if (kind === 'shooting' && !shotCategory) throw new ValidationError('Pick a shot type for the shooting drill (3PT, mid-range, finishing or free throws).');
+  if (n.targetMinutes !== undefined && n.targetMinutes !== null && (!Number.isInteger(n.targetMinutes) || n.targetMinutes < 1 || n.targetMinutes > LIFT_LIMITS.maxMinutes)) {
+    throw new ValidationError(`Minutes must be a whole number from 1 to ${LIFT_LIMITS.maxMinutes}.`);
+  }
+  return n;
+}
+function checkTargetMinutes(m: number | null | undefined): void {
+  if (m !== undefined && m !== null && (!Number.isInteger(m) || m < 1 || m > 600)) throw new ValidationError('Target duration must be 1–600 minutes.');
+}
+
 // ---------- Drill library ----------
-export function addDrill(db: BhqDb, input: { name: string; category: ShotCategory | null; setSize?: number; description?: string; statFields?: StatField[] }, tracker = saveTracker): Promise<Drill> {
+export function addDrill(db: BhqDb, input: { name: string; category: ShotCategory | null; setSize?: number; description?: string; statFields?: StatField[] } & DrillShape, tracker = saveTracker): Promise<Drill> {
   return tracker.track((async () => {
-    const d: Drill = { ...base(), name: checkName(input.name, 'Drill'), category: input.category, setSize: checkSetSize(input.setSize ?? 10), description: input.description ?? '', tags: [], statFields: input.statFields ?? [] };
+    const shape = checkShape({ kind: input.kind, group: input.group, lift: input.lift, targetMinutes: input.targetMinutes }, input.category);
+    const extra = Object.fromEntries(Object.entries(shape).filter(([, v]) => v !== undefined));
+    const d: Drill = { ...base(), name: checkName(input.name, 'Drill'), category: input.category, setSize: checkSetSize(input.setSize ?? 10), description: input.description ?? '', tags: [], statFields: input.statFields ?? [], ...extra };
     await t(db).drills.add(d);
     return d;
   })());
 }
-export function updateDrill(db: BhqDb, id: string, patch: Partial<Pick<Drill, 'name' | 'category' | 'setSize' | 'description' | 'statFields'>>, tracker = saveTracker): Promise<void> {
+export function updateDrill(db: BhqDb, id: string, patch: Partial<Pick<Drill, 'name' | 'category' | 'setSize' | 'description' | 'statFields' | 'kind' | 'group' | 'lift' | 'targetMinutes'>>, tracker = saveTracker): Promise<void> {
   return tracker.track(db.transaction('rw', t(db).drills, async () => {
     const cur = await t(db).drills.get(id);
     if (!cur) throw new ValidationError('Drill not found');
     const next = { ...cur, ...patch, updatedAt: nowIso() };
     next.name = checkName(next.name, 'Drill');
     checkSetSize(next.setSize);
+    checkShape(next, next.category);
     await t(db).drills.put(next);
   }));
 }
@@ -65,6 +96,7 @@ export function validateNodes(nodes: TemplateNode[]): TemplateNode[] {
   for (const n of nodes) {
     checkName(n.name, 'Each drill');
     checkSetSize(n.setSize);
+    checkShape(n, n.category);
     if (n.parentKey && !keys.has(n.parentKey)) throw new ValidationError('A sub-drill lost its parent drill.');
     for (const f of n.statFields ?? []) if (!STAT_FIELDS.includes(f)) throw new ValidationError(`Unknown stat field ${f}`);
     if (n.parentKey) {
@@ -75,21 +107,25 @@ export function validateNodes(nodes: TemplateNode[]): TemplateNode[] {
   return nodes;
 }
 
-export function createTemplate(db: BhqDb, name = 'New workout', tracker = saveTracker): Promise<WorkoutTemplate> {
+export function createTemplate(db: BhqDb, name = 'New workout', tracker = saveTracker, category?: WorkoutCategory): Promise<WorkoutTemplate> {
   return tracker.track((async () => {
-    const tpl: WorkoutTemplate = { ...base(), name: checkName(name, 'Workout'), description: '', version: 1, nodes: [] };
+    if (category !== undefined && !isWorkoutCategory(category)) throw new ValidationError('Unknown workout category');
+    const tpl: WorkoutTemplate = { ...base(), name: checkName(name, 'Workout'), description: '', version: 1, nodes: [], ...(category ? { category } : {}) };
     await t(db).templates.add(tpl);
     return tpl;
   })());
 }
 
 /** Save the whole template (atomic). Bumps version. Never touches scheduled workouts. */
-export function saveTemplate(db: BhqDb, id: string, patch: Partial<Pick<WorkoutTemplate, 'name' | 'description' | 'nodes'>>, tracker = saveTracker): Promise<WorkoutTemplate> {
+export function saveTemplate(db: BhqDb, id: string, patch: Partial<Pick<WorkoutTemplate, 'name' | 'description' | 'nodes' | 'category' | 'targetMinutes'>>, tracker = saveTracker): Promise<WorkoutTemplate> {
   return tracker.track(db.transaction('rw', t(db).templates, async () => {
     const cur = await t(db).templates.get(id);
     if (!cur) throw new ValidationError('Workout not found');
     const next: WorkoutTemplate = { ...cur, ...patch, version: cur.version + 1, updatedAt: nowIso() };
     next.name = checkName(next.name, 'Workout');
+    if (next.category !== undefined && !isWorkoutCategory(next.category)) throw new ValidationError('Unknown workout category');
+    checkTargetMinutes(next.targetMinutes);
+    if ((next.description ?? '').length > 500) throw new ValidationError('Focus / notes is too long (max 500 characters).');
     validateNodes(next.nodes);
     await t(db).templates.put(next);
     return next;
@@ -133,6 +169,7 @@ export function scheduleTemplate(db: BhqDb, input: ScheduleInput, tracker = save
     const workout: Workout = {
       ...base(), date: input.date, title: tpl.name, activityId, status: 'planned', completedAt: null, notes: '',
       templateId: tpl.id, templateName: tpl.name, templateVersion: tpl.version,
+      category: inferWorkoutCategory(tpl.category, tpl.nodes),
     };
     const idMap = new Map(tpl.nodes.map((n) => [n.key, newId()]));
     const entries: DrillEntry[] = tpl.nodes.map((n) => ({
@@ -140,6 +177,8 @@ export function scheduleTemplate(db: BhqDb, input: ScheduleInput, tracker = save
       name: n.name, drillId: n.drillId, completed: false, completedAt: null, notes: n.notes ?? '',
       tracksShooting: n.category !== null, defaultCategory: n.category, targetAttempts: n.setSize,
       statFields: [...(n.statFields ?? [])], statValues: {},
+      ...(n.kind ? { kind: n.kind } : {}), ...(n.group ? { group: n.group } : {}),
+      ...(n.lift ? { lift: { ...n.lift } } : {}), ...(n.targetMinutes ? { targetMinutes: n.targetMinutes } : {}),
     }));
     const sameDay = await tb.activities.where('date').equals(input.date).toArray();
     const activity: Activity = {
@@ -204,7 +243,7 @@ export function setDrillEntrySetSize(db: BhqDb, entryId: string, setSize: number
 /* Logging shots no longer ticks a drill by itself (11 Dec): one tap is not a finished drill. Ticking is explicit: the checkbox, or "Done with this drill" in the tracker. */
 
 // ---------- Editing scheduled / past workout instances ----------
-export type DrillEntryPatch = Partial<Pick<DrillEntry, 'name' | 'notes' | 'defaultCategory' | 'targetAttempts' | 'statFields' | 'sortOrder'>> & {
+export type DrillEntryPatch = Partial<Pick<DrillEntry, 'name' | 'notes' | 'defaultCategory' | 'targetAttempts' | 'statFields' | 'sortOrder' | 'kind' | 'group' | 'lift' | 'targetMinutes'>> & {
   statValues?: Partial<Record<StatField, number | null>>;
 };
 
@@ -214,9 +253,11 @@ export function updateDrillEntry(db: BhqDb, id: string, patch: DrillEntryPatch, 
   return tracker.track(db.transaction('rw', [tb.entries, tb.workouts, db.editLog], async () => {
     const cur = await tb.entries.get(id);
     if (!cur) throw new ValidationError('Drill not found');
-    const next: DrillEntry = { ...cur, ...patch, statValues: { ...(cur.statValues ?? {}), ...(patch.statValues ?? {}) }, updatedAt: nowIso() };
+    const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as DrillEntryPatch; // undefined = "not changed"
+    const next: DrillEntry = { ...cur, ...defined, statValues: { ...(cur.statValues ?? {}), ...(patch.statValues ?? {}) }, updatedAt: nowIso() };
     next.name = checkName(next.name, 'Drill');
     checkSetSize(next.targetAttempts);
+    checkShape(next, next.defaultCategory);
     next.tracksShooting = next.defaultCategory !== null;
     for (const [f, v] of Object.entries(next.statValues ?? {})) {
       const field = f as StatField;
@@ -231,7 +272,7 @@ export function updateDrillEntry(db: BhqDb, id: string, patch: DrillEntryPatch, 
 }
 
 /** Add a drill (or sub-drill when parentId is set) to an existing workout instance. */
-export function addDrillEntry(db: BhqDb, workoutId: string, input: { name: string; parentId?: string | null; category: ShotCategory | null; setSize?: number; statFields?: StatField[] }, tracker = saveTracker): Promise<DrillEntry> {
+export function addDrillEntry(db: BhqDb, workoutId: string, input: { name: string; parentId?: string | null; category: ShotCategory | null; setSize?: number; statFields?: StatField[] } & DrillShape, tracker = saveTracker): Promise<DrillEntry> {
   const tb = t(db);
   return tracker.track(db.transaction('rw', tb.entries, tb.workouts, async () => {
     if (!(await tb.workouts.get(workoutId))) throw new ValidationError('Workout not found');
@@ -245,7 +286,10 @@ export function addDrillEntry(db: BhqDb, workoutId: string, input: { name: strin
       name: checkName(input.name, 'Drill'), drillId: null, completed: false, completedAt: null, notes: '',
       tracksShooting: input.category !== null, defaultCategory: input.category, targetAttempts: checkSetSize(input.setSize ?? 10),
       statFields: input.statFields ?? [], statValues: {},
+      ...(input.kind ? { kind: input.kind } : {}), ...(input.group ? { group: input.group } : {}),
+      ...(input.lift ? { lift: { ...input.lift } } : {}), ...(input.targetMinutes ? { targetMinutes: input.targetMinutes } : {}),
     };
+    checkShape(e, e.defaultCategory);
     await tb.entries.add(e);
     return e;
   }));
@@ -287,7 +331,7 @@ export function moveDrillEntry(db: BhqDb, id: string, dir: -1 | 1, tracker = sav
 /** Edit a scheduled activity: title, date (reschedule, moves its workout and logged shots too), time, duration, notes. */
 export function updateActivity(db: BhqDb, id: string, patch: Partial<Pick<Activity, 'title' | 'date' | 'plannedStartMin' | 'plannedDurationMin' | 'notes'>>, tracker = saveTracker): Promise<Activity> {
   const tb = t(db);
-  return tracker.track(db.transaction('rw', [tb.activities, tb.workouts, db.shotEntries], async () => {
+  return tracker.track(db.transaction('rw', [tb.activities, tb.workouts, db.shotEntries, db.liftSets], async () => {
     const cur = await tb.activities.get(id);
     if (!cur) throw new ValidationError('Activity not found');
     const next: Activity = { ...cur, ...patch, updatedAt: nowIso() };
@@ -303,6 +347,8 @@ export function updateActivity(db: BhqDb, id: string, patch: Partial<Pick<Activi
         if (w) await tb.workouts.put({ ...w, date: next.date, title: next.title, updatedAt: nowIso() });
         const shots = await db.shotEntries.where('workoutId').equals(cur.workoutId).toArray();
         for (const s of shots) await db.shotEntries.put({ ...s, date: next.date, updatedAt: nowIso() });
+        const lifts = await db.liftSets.where('workoutId').equals(cur.workoutId).toArray();
+        for (const l of lifts) await db.liftSets.put({ ...l, date: next.date, updatedAt: nowIso() });
       }
     } else if (cur.workoutId && patch.title) {
       const w = await tb.workouts.get(cur.workoutId);

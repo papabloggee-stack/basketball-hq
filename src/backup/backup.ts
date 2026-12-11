@@ -4,7 +4,7 @@ import { mergedStores, type SchemaVersion } from '../db/schema';
 import { saveTracker } from '../db/saveTracker';
 import { updateSettings } from '../db/repo/settings';
 import {
-  editLogSchema, keyedLooseSchema, looseRecordSchema, settingsRowSchema, shotEntrySchema, shotLocationSchema, vocabSchema,
+  editLogSchema, keyedLooseSchema, liftSetSchema, looseRecordSchema, settingsRowSchema, shotEntrySchema, shotLocationSchema, vocabSchema,
 } from '../domain/validation';
 import { BACKUP_FORMAT, makeBackupFile, normalizeTables, tablesChecksum, type BackupFile, type Tables } from './format';
 
@@ -48,6 +48,7 @@ function schemaFor(table: string, pk: string): RowSchema {
     case 'activityTypes': return vocabSchema;
     case 'settings': return settingsRowSchema;
     case 'editLog': return editLogSchema;
+    case 'liftSets': return liftSetSchema;
     default: return pk === 'id' ? looseRecordSchema : keyedLooseSchema(pk);
   }
 }

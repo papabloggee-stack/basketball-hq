@@ -3,7 +3,8 @@ import { addDays, todayLocal } from '../domain/dates';
 import { aggregate, type Agg } from '../domain/stats';
 import type { ShotEntry } from '../domain/types';
 import { pickBackIndex, pickResumeIndex, type LeafState } from '../domain/resume';
-import { orderTree, type Activity, type DrillEntry, type Workout } from '../domain/workouts';
+import { inferWorkoutCategory, kindOf, orderTree, type Activity, type DrillEntry, type Workout, type WorkoutCategory } from '../domain/workouts';
+import { isTouched, type LiftSet } from '../domain/lifts';
 import { workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
 
@@ -19,6 +20,8 @@ export interface WorkoutProgress {
   /** The drill you were part-way through, when Resume points at a later one (shown as "Back to …"). */
   back: { entry: DrillEntry; index: number } | null;
   agg: Agg;
+  /** Workout category (explicit, else inferred from its drills) for the icon. */
+  category: WorkoutCategory;
 }
 
 /** Done-ness of a drill: a parent is done when all its live children are; a leaf by its own flag. */
@@ -33,22 +36,25 @@ export function liveLeaves(rawEntries: DrillEntry[]): DrillEntry[] {
   return orderTree(live, (e) => e.id, (e) => e.parentId).map((x) => x.item).filter((e) => !live.some((k) => k.parentId === e.id));
 }
 
-export function progressOf(activity: Activity, workout: Workout, rawEntries: DrillEntry[], shots: ShotEntry[]): WorkoutProgress {
+export function progressOf(activity: Activity, workout: Workout, rawEntries: DrillEntry[], shots: ShotEntry[], lifts: readonly LiftSet[] = []): WorkoutProgress {
   const live = rawEntries.filter((e) => !e.deletedAt);
   const tree = orderTree(live, (e) => e.id, (e) => e.parentId).map((x) => x.item);
   const topLevel = tree.filter((e) => !e.parentId);
   const doneTop = topLevel.filter((e) => isDone(e, live)).length;
   const leaves = tree.filter((e) => !live.some((k) => k.parentId === e.id));
   const mine = shots.filter((s) => s.workoutId === workout.id && !s.deletedAt);
-  const states: LeafState[] = leaves.map((l) => ({ id: l.id, completed: l.completed, shotRows: mine.filter((s) => s.drillEntryId === l.id && s.attempts > 0).length }));
+  const myLifts = lifts.filter((s) => s.workoutId === workout.id && isTouched(s));
+  // A gym-lift drill counts as touched once a set is ticked or has reps (FSE-5), exactly like logged shots for a shooting drill.
+  const states: LeafState[] = leaves.map((l) => ({ id: l.id, completed: l.completed, shotRows: mine.filter((s) => s.drillEntryId === l.id && s.attempts > 0).length + myLifts.filter((s) => s.drillEntryId === l.id).length }));
   const at = (i: number) => (i < 0 ? null : { entry: leaves[i]!, index: topLevel.findIndex((t) => t.id === (leaves[i]!.parentId ?? leaves[i]!.id)) + 1 });
   const nextIdx = pickResumeIndex(states);
   return {
     activity, workout, entries: tree, topLevel, doneTop,
-    started: mine.length > 0 || live.some((e) => e.completed),
+    started: mine.length > 0 || myLifts.length > 0 || live.some((e) => e.completed),
     next: at(nextIdx),
     back: at(pickBackIndex(states, nextIdx)),
     agg: aggregate(mine),
+    category: inferWorkoutCategory(workout.category, live),
   };
 }
 
@@ -61,11 +67,12 @@ export function useTodayWorkouts(date = todayLocal()): WorkoutProgress[] | undef
       .sort((a, b) => (a.plannedStartMin ?? 9999) - (b.plannedStartMin ?? 9999));
     const out: WorkoutProgress[] = [];
     const shots = await db.shotEntries.where('date').equals(date).toArray();
+    const lifts = await db.liftSets.where('date').equals(date).toArray();
     for (const a of acts) {
       const w = await tb.workouts.get(a.workoutId!);
       if (!w || w.deletedAt) continue;
       const entries = await tb.entries.where('workoutId').equals(w.id).toArray();
-      out.push(progressOf(a, w, entries, shots));
+      out.push(progressOf(a, w, entries, shots, lifts));
     }
     return out;
   }, [date]);
@@ -77,9 +84,9 @@ export function pickHero(list: WorkoutProgress[]): WorkoutProgress | null {
   return open.find((w) => w.started && w.next) ?? open.find((w) => w.next) ?? null;
 }
 
-/** Where "Resume / Start" should go: the tracker for a shooting drill, else Schedule. */
+/** Where "Resume / Start" should go: the tracker for a shooting drill or a gym lift (set logger), else Schedule. */
 export function routeForEntry(e: DrillEntry | null | undefined): string {
-  return e && e.defaultCategory ? `/track/${e.id}` : `/schedule`;
+  return e && (e.defaultCategory || kindOf(e) === 'lift') ? `/track/${e.id}` : `/schedule`;
 }
 export function resumeRoute(w: WorkoutProgress): string {
   return routeForEntry(w.next?.entry);

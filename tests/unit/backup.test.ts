@@ -24,7 +24,7 @@ describe('JSON backup round-trip', () => {
   it('export -> wipe -> restore reproduces every table exactly (checksum identical)', async () => {
     const a = await seeded();
     const { file, text } = await exportBackup(a.db);
-    expect(file.schemaVersion).toBe(1);
+    expect(file.schemaVersion).toBe(2);
     expect(file.checksum.value).toMatch(/^[0-9a-f]{64}$/);
     expect(file.counts.shotEntries).toBe(4);
     expect((await getSettings(a.db)).lastBackupAt).toBe(file.exportedAt);

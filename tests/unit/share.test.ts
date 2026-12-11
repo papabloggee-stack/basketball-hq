@@ -152,7 +152,7 @@ describe('Share with APEX — summary text with known numbers', () => {
 
   it('drill results include shots, reps, time, score, RPE; notes collected', () => {
     const d = section(text, 'DRILL RESULTS');
-    expect(d).toContain('- Sun 6 Dec Shooting day (completed, drills 2/3 done)');
+    expect(d).toContain('- Sun 6 Dec Shooting day [Shooting] (completed, drills 2/3 done)'); // FSE-5: workout type added
     expect(d).toContain('- ✓ Form shooting');
     expect(d).toContain('- ✓ Wing threes: 12/30 shots, 40.0%');
     expect(d).toContain('- ○ Beat the Pro: time 60 s · score 14 · RPE 7/10');

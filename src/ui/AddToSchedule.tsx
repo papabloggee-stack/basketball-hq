@@ -15,7 +15,7 @@ const fmt = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:0
 export function AddToScheduleSheet(props: { template: WorkoutTemplate; initialDate?: string; onClose: () => void; onDone: (r: { date: string; start: number | null }) => void }) {
   const db = useDb();
   const [date, setDate] = useState(props.initialDate ?? todayLocal());
-  const est = estimateMinutes(props.template.nodes) || 60;
+  const est = props.template.targetMinutes || estimateMinutes(props.template.nodes) || 60;
   const [dur, setDur] = useState(est);
   const [start, setStart] = useState<number | null>(null); // null = not chosen yet -> next free slot
   const [err, setErr] = useState<string | null>(null);

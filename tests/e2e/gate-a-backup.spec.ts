@@ -37,7 +37,7 @@ test.describe('Gate A — backup & restore', () => {
     const p1 = info.outputPath('backup1.json');
     const b1 = await exportJson(page, p1);
     expect(b1.format).toBe('basketball-hq-backup');
-    expect(b1.schemaVersion).toBe(1);
+    expect(b1.schemaVersion).toBe(2);
     expect(b1.checksum.value).toMatch(/^[0-9a-f]{64}$/);
     expect(b1.counts.shotEntries).toBe(3);
 

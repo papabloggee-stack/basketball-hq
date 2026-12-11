@@ -97,3 +97,16 @@ export const editLogSchema = z.object({
 /** Loose schemas for tables whose screens are not built yet (tightened in later milestones). */
 export const looseRecordSchema = baseRecordSchema.loose();
 export const keyedLooseSchema = (key: string) => z.object({ [key]: z.string().min(1) }).loose();
+
+/** Gym lift set (schema v2). Same limits as the app's input rules (domain/lifts.ts). */
+export const liftSetSchema = baseRecordSchema.extend({
+  workoutId: z.string().nullable(),
+  drillEntryId: z.string().nullable(),
+  date: localDate,
+  exercise: z.string().min(1).max(120),
+  setIndex: z.number().int().min(0).max(10000),
+  reps: z.number().int().min(0).max(999).nullable(),
+  weightKg: z.number().min(0).max(1000).nullable(),
+  done: z.boolean(),
+  note: z.string().optional(),
+}).loose();

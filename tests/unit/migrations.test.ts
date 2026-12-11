@@ -10,7 +10,7 @@ import { createSaveTracker } from '../../src/db/saveTracker';
 import { uniqueName } from './helpers';
 
 describe('versioned additive migrations', () => {
-  it('v1 -> v2 keeps every row, runs the upgrade, and snapshots data first', async () => {
+  it('current schema -> test bump (v3) keeps every row, runs the upgrade, and snapshots data first', async () => {
     const name = uniqueName('mig');
     const safetyName = `${name}-safety`;
     const t = createSaveTracker();
@@ -21,15 +21,15 @@ describe('versioned additive migrations', () => {
     v1.close();
 
     const v2 = await openAppDb({ name, versions: [...APP_SCHEMA, TEST_BUMP_VERSION], safetyName });
-    expect(v2.verno).toBe(2);
-    expect(await v2.table('migrationProbe').get('probe')).toMatchObject({ note: 'v2 additive migration ran' });
+    expect(v2.verno).toBe(3);
+    expect(await v2.table('migrationProbe').get('probe')).toMatchObject({ note: 'v3 additive migration ran' });
     const after = await buildBackup(v2);
     for (const [table, rows] of Object.entries(before.tables)) expect(after.tables[table]).toEqual(rows);
     const snaps = await listSafetySnapshots(safetyName);
     expect(snaps).toHaveLength(1);
     expect(snaps[0]).toMatchObject({ reason: 'pre-migration' });
     expect(snaps[0]!.backup.checksum.value).toBe(before.checksum.value);
-    expect(snaps[0]!.backup.schemaVersion).toBe(1);
+    expect(snaps[0]!.backup.schemaVersion).toBe(2);
     v2.close();
 
     // re-opening at the same version does NOT create more snapshots
@@ -46,7 +46,7 @@ describe('versioned additive migrations', () => {
     expect(await Dexie.exists(name)).toBe(true);
   });
 
-  it('an older (v1) backup restores into a v2 app (migrated in memory)', async () => {
+  it('an older backup restores into a newer app (migrated in memory)', async () => {
     const { validateBackupText, applyRestore, exportBackup } = await import('../../src/backup/backup');
     const n1 = uniqueName('old');
     const v1 = await openAppDb({ name: n1, versions: APP_SCHEMA, safetyName: `${n1}-s` });
@@ -58,7 +58,7 @@ describe('versioned additive migrations', () => {
     const v = await validateBackupText(text, v2);
     expect(v.ok).toBe(true);
     if (!v.ok) return;
-    expect(v.preview.migratedFrom).toBe(1);
+    expect(v.preview.migratedFrom).toBe(2);
     const r = await applyRestore(v2, v.backup, { safetyName: `${n2}-s` }, createSaveTracker());
     expect(r.ok).toBe(true);
     expect(await v2.shotEntries.count()).toBe(1);

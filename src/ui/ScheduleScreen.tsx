@@ -2,7 +2,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { addDays, isoWeekNumber, todayLocal, weekStartOf } from '../domain/dates';
 import { CATEGORY_LABEL, type ShotEntry } from '../domain/types';
-import { STAT_LABEL, clockRange, derivedCompletion, findOverlaps, hhmmToMinutes, minutesToHhmm, orderTree, validateStatValue, type Activity, type DrillEntry, type StatField, type WorkoutTemplate } from '../domain/workouts';
+import { STAT_LABEL, clockRange, derivedCompletion, findOverlaps, groupOf, hhmmToMinutes, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm, orderTree, validateStatValue, type Activity, type DrillEntry, type StatField, type Workout, type WorkoutTemplate } from '../domain/workouts';
+import { countsAsDone, setsText, type LiftSet } from '../domain/lifts';
+import { CategoryIcon, CategoryTile } from './categoryIcons';
 import { aggregate } from '../domain/stats';
 import { friendlyMessage } from '../db/errors';
 import { softDeleteShot, updateShot, restoreShot } from '../db/repo/shots';
@@ -130,9 +132,10 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
     if (!a.workoutId) return null;
     const es = (await workoutTables(db).entries.where('workoutId').equals(a.workoutId).toArray()).filter((e) => !e.deletedAt);
     const sh = (await db.shotEntries.where('workoutId').equals(a.workoutId).toArray()).filter((x) => !x.deletedAt);
+    const w = (await workoutTables(db).workouts.get(a.workoutId)) as Workout | undefined;
     const top = es.filter((e) => !e.parentId);
     const done = top.filter((t) => { const k = es.filter((x) => x.parentId === t.id); return k.length ? k.every((x) => x.completed) : t.completed; }).length;
-    return { done, total: top.length, agg: aggregate(sh) };
+    return { done, total: top.length, agg: aggregate(sh), category: inferWorkoutCategory(w?.category, es) };
   }, [a.workoutId]);
   const partial = a.status === 'planned' && !!prog && (prog.done > 0 || prog.agg.attempts > 0);
   const status = a.status === 'completed' ? 'Completed' : a.status === 'skipped' ? 'Skipped' : partial ? `In progress${prog!.agg.attempts ? ` · ${Math.round((prog!.agg.makes / prog!.agg.attempts) * 100)}% · ${prog!.agg.makes}/${prog!.agg.attempts}` : ` · ${prog!.done} of ${prog!.total}`}` : 'Planned';
@@ -140,6 +143,7 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
     <li className={`card act ${a.status} ${isWorkout ? 'cat-basketball' : 'cat-other'}`} data-testid="activity">
       <div className="act-head">
         <button type="button" className="act-main" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="activity-open">
+          {prog && <CategoryTile category={prog.category} size="sm" testId="activity-cat" />}
           <span className="act-time"><b className="num">{a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : '—'}</b><small className="meta">{a.plannedDurationMin ? (a.plannedDurationMin >= 60 ? `${Math.floor(a.plannedDurationMin / 60)} h${a.plannedDurationMin % 60 ? ` ${a.plannedDurationMin % 60} m` : ''}` : `${a.plannedDurationMin} min`) : 'any time'}</small></span>
           <span className="act-title"><b>{a.title}</b><small className={partial ? 'accent' : 'meta'}>{status}{a.rescheduledFromDate ? ` · moved from ${a.rescheduledFromDate}` : ''}</small></span>
           <ChevronDown size={20} className={`chev ${open ? 'up' : ''}`} aria-hidden="true" />
@@ -200,6 +204,7 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
   const tb = workoutTables(db);
   const entries = useLiveQuery(() => tb.entries.where('workoutId').equals(props.workoutId).toArray(), [props.workoutId], [] as DrillEntry[]);
   const shots = useLiveQuery(() => db.shotEntries.where('workoutId').equals(props.workoutId).filter((s) => !s.deletedAt).toArray(), [props.workoutId], [] as ShotEntry[]);
+  const lifts = useLiveQuery(() => db.liftSets.where('workoutId').equals(props.workoutId).filter((s) => !s.deletedAt).toArray(), [props.workoutId], [] as LiftSet[]);
   const live = entries.filter((e) => !e.deletedAt);
   const tree = orderTree(live, (e) => e.id, (e) => e.parentId);
   const [editId, setEditId] = useState<string | null>(null);
@@ -222,25 +227,31 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
           const agg = aggregate(mine);
           const sib = live.filter((s) => s.parentId === e.parentId).sort((x, y) => x.sortOrder - y.sortOrder);
           const i = sib.findIndex((s) => s.id === e.id);
+          const kind = kindOf(e);
+          const doneSets = kind === 'lift' ? lifts.filter((l) => l.drillEntryId === e.id && countsAsDone(l)).sort((x, y) => x.setIndex - y.setIndex) : [];
           return (
             <li key={e.id} className={`node d${depth}`} data-testid={depth ? 'inst-subdrill' : 'inst-drill'}>
               <div className="drow">
                 <button type="button" className={`cbox ${comp.completed ? 'done' : comp.done > 0 ? 'partial' : ''}`} role="checkbox" aria-checked={comp.completed ? 'true' : comp.done > 0 ? 'mixed' : 'false'} aria-label={`Mark ${e.name} done`} disabled={kids.length > 0}
                   onClick={() => run(() => setDrillCompleted(db, e.id, !e.completed))} data-testid="inst-check"><i>{comp.completed ? <Check size={18} /> : comp.done > 0 ? <Minus size={18} /> : null}</i></button>
                 <button type="button" className="drow-main" onClick={() => setEditId(e.id)} data-testid="inst-edit">
-                  <b>{e.name}</b>
+                  <b><CategoryIcon category={groupOf(e)} size={16} className={`inline-cat c-${groupOf(e)}`} /> {e.name}</b>
                   <small className="meta">
-                    {kids.length ? `${comp.done} of ${comp.total} done` : e.defaultCategory ? `${CATEGORY_LABEL[e.defaultCategory]} · ${e.targetAttempts}/spot` : 'Check-off only'}
+                    {kids.length ? `${comp.done} of ${comp.total} done` : kind === 'lift' ? `Gym lift · ${liftTargetText(e.lift)}` : e.defaultCategory ? `${CATEGORY_LABEL[e.defaultCategory]} · ${e.targetAttempts}/spot` : e.targetMinutes ? `Timed · ${e.targetMinutes} min` : 'Check-off only'}
                     {e.statFields?.length ? ` · ${e.statFields.map((f) => `${STAT_LABEL[f]}${e.statValues?.[f] != null ? ` ${e.statValues[f]}` : ''}`).join(' · ')}` : ''}
                   </small>
                   {e.notes && <small className="note-preview">{e.notes}</small>}
                 </button>
+                {kind === 'lift' && (doneSets.length
+                  ? <span className="res lift-res" data-testid="inst-lift-res"><b className="num">{doneSets.length} set{doneSets.length === 1 ? '' : 's'}</b><small className="num">{setsText(doneSets)}</small></span>
+                  : <button type="button" className="btn outline sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-log"><Plus size={18} aria-hidden="true" /> Log</button>)}
                 <ResultBlock agg={kids.length ? aggregate(shots.filter((s) => s.drillEntryId === e.id || kids.some((k) => k.id === s.drillEntryId))) : agg} category={e.defaultCategory}
                   onLog={e.defaultCategory ? () => props.go(`/track/${e.id}`) : undefined} />
               </div>
               {(e.statFields?.length ?? 0) > 0 && <StatInputs entry={e} />}
               <div className="row-actions">
                 {e.defaultCategory && <button type="button" className="btn primary sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track">Track shots</button>}
+                {kind === 'lift' && <button type="button" className="btn primary sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track-lift">Log sets</button>}
                 {mine.length > 0 && <button type="button" className="ghost sm" onClick={() => setShotsFor(e.id)} data-testid="inst-shots">Edit shots</button>}
                 <button type="button" className="icon" aria-label={`Move ${e.name} up`} disabled={i === 0} onClick={() => run(() => moveDrillEntry(db, e.id, -1))} data-testid="inst-up">↑</button>
                 <button type="button" className="icon" aria-label={`Move ${e.name} down`} disabled={i === sib.length - 1} onClick={() => run(() => moveDrillEntry(db, e.id, 1))} data-testid="inst-down">↓</button>
@@ -253,9 +264,9 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
       </ol>
       <button type="button" className="secondary" onClick={() => run(async () => { const n = await addDrillEntry(db, props.workoutId, { name: 'New drill', category: null }); setEditId(n.id); })} data-testid="inst-add">+ Add drill to this day</button>
       {editing && (
-        <NodeSheet title="Edit drill (this day only)" node={{ name: editing.name, category: editing.defaultCategory, setSize: editing.targetAttempts, statFields: editing.statFields, notes: editing.notes }}
+        <NodeSheet title="Edit drill (this day only)" node={{ name: editing.name, category: editing.defaultCategory, setSize: editing.targetAttempts, statFields: editing.statFields, notes: editing.notes, kind: editing.kind, group: editing.group, lift: editing.lift, targetMinutes: editing.targetMinutes }}
           onClose={() => setEditId(null)}
-          onSave={(p) => updateDrillEntry(db, editing.id, { name: p.name, defaultCategory: p.category ?? null, targetAttempts: p.setSize, statFields: p.statFields, notes: p.notes }).then(() => undefined)} />
+          onSave={(p) => updateDrillEntry(db, editing.id, { name: p.name, defaultCategory: p.category ?? null, targetAttempts: p.setSize, statFields: p.statFields, notes: p.notes, kind: p.kind, group: p.group, lift: p.lift, targetMinutes: p.targetMinutes }).then(() => undefined)} />
       )}
       {deleting && (
         <Confirm title={`Delete “${deleting.name}”?`} action="Delete" body="Removed from this day only (with its sub-drills). Logged shots stay in your stats. You can undo right after."

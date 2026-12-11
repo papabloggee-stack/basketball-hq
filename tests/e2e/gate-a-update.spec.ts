@@ -21,7 +21,7 @@ test('app update (new service worker + new build + additive DB migration) preser
   test.setTimeout(120_000);
   const dir = mkdtempSync(join(tmpdir(), 'bhq-update-'));
   const { defaultBrowserType: _d, ...pixel } = devices['Pixel 7'];
-  let server = await serve('dist'); // build A (schema v1)
+  let server = await serve('dist'); // build A (schema v2 = the shipped schema)
   const ctx = await chromium.launchPersistentContext(dir, { ...pixel, baseURL: `http://localhost:${PORT}`, serviceWorkers: 'allow' });
   try {
     const page = ctx.pages()[0] ?? (await ctx.newPage());
@@ -30,7 +30,7 @@ test('app update (new service worker + new build + additive DB migration) preser
     await addSetAndWait(page, { cat: 'three', loc: 'Right corner 3', makes: '4', attempts: '10' });
     await addSetAndWait(page, { cat: 'finishing', loc: 'Paint right side', makes: '6', attempts: '8', contested: 'yes' });
     await go(page, '/more/data');
-    await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v1');
+    await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v2');
     await expect(page.getByTestId('safety-count')).toHaveText('0 safety copies');
 
     // Deploy build B on the same address
@@ -39,12 +39,12 @@ test('app update (new service worker + new build + additive DB migration) preser
     await page.getByTestId('check-update').click();
     await expect(page.getByTestId('update-banner')).toBeVisible({ timeout: 30_000 });
     // prompt strategy: old version keeps running until the user taps Update
-    await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v1');
+    await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v2');
 
     await page.getByTestId('update-apply').click();
     await expect(page.getByTestId('app-shell')).toBeVisible();
     await go(page, '/more/data');
-    await expect(page.getByTestId('build-info')).toHaveText('Build B · database schema v2', { timeout: 30_000 });
+    await expect(page.getByTestId('build-info')).toHaveText('Build B · database schema v3', { timeout: 30_000 });
     await expect(page.getByTestId('safety-count')).toHaveText('1 safety copy'); // pre-migration snapshot
     await go(page, '/log');
     await expect(page.getByTestId('entry')).toHaveCount(2);
@@ -61,7 +61,7 @@ test('app update (new service worker + new build + additive DB migration) preser
         };
       }),
     );
-    expect(probe).toBe('v2 additive migration ran');
+    expect(probe).toBe('v3 additive migration ran');
   } finally {
     await ctx.close();
     await stop(server);

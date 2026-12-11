@@ -14,7 +14,8 @@ import {
   aggregate, compareTrend, filterRows, formatPct, groupBy, isSmallSample, summarize, DEFAULT_SMALL_SAMPLE, DEFAULT_TREND_MIN, type Agg,
 } from '../domain/stats';
 import { CATEGORY_LABEL, type ShotCategory, type ShotContext, type ShotEntry, type ShotLocation, type ShotType, type VocabItem } from '../domain/types';
-import { STAT_FIELDS, orderTree, type Activity, type DrillEntry, type StatField, type Workout } from '../domain/workouts';
+import { STAT_FIELDS, WORKOUT_CATEGORY_LABEL, inferWorkoutCategory, kindOf, liftTargetText, orderTree, type Activity, type DrillEntry, type StatField, type Workout } from '../domain/workouts';
+import { countsAsDone, fmtVolume, setsText, summarizeLifts, type LiftSet } from '../domain/lifts';
 
 export type SharePreset = 'today' | '7d' | '30d' | 'custom';
 
@@ -53,6 +54,8 @@ export interface SummaryData {
   drillEntries: readonly DrillEntry[];
   activities: readonly Activity[];
   activityTypes: readonly VocabItem[];
+  /** Gym lift sets (schema v2). Optional so older callers / data keep working. */
+  liftSets?: readonly LiftSet[];
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -201,6 +204,17 @@ export function buildApexSummary(data: SummaryData, range: DateRange, opts: Buil
     for (const r of rows) if (r.note?.trim()) notes.push(`${shortDate(r.date)} shots: ${clean(r.note)}`);
   }
 
+  // ---- Gym lifts (only when some were logged in scope; never mixed into shooting %) ----
+  const lifts = (data.liftSets ?? []).filter(alive);
+  const liftScope = single ? lifts.filter((s) => s.workoutId === single.id) : lifts.filter((s) => inRange(s.date));
+  const ls = summarizeLifts(liftScope);
+  if (ls.sets > 0) {
+    out.push('', 'GYM LIFTS');
+    out.push(`${ls.sets} set${ls.sets === 1 ? '' : 's'} · ${ls.reps} reps · volume ${fmtVolume(ls.volumeKg)} · ${ls.exercises} exercise${ls.exercises === 1 ? '' : 's'}${single ? '' : ` · ${ls.sessions} session${ls.sessions === 1 ? '' : 's'}`}`);
+    for (const e of ls.byExercise) out.push(`- ${clean(e.name)}: ${e.sets} set${e.sets === 1 ? '' : 's'} — ${e.setsText}${e.topKg !== null ? ` (top ${e.topKg} kg)` : ''}`);
+    for (const s of liftScope) if (s.note?.trim()) notes.push(`${shortDate(s.date)} ${clean(s.exercise)}: ${clean(s.note)}`);
+  }
+
   // ---- Drill results ----
   const scopeWorkouts = single ? [single] : workouts.filter((w) => inRange(w.date)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const drillLines: string[] = [];
@@ -210,7 +224,8 @@ export function buildApexSummary(data: SummaryData, range: DateRange, opts: Buil
     const tree = orderTree(es, (e) => e.id, (e) => e.parentId);
     const leaves = tree.filter(({ item }) => !es.some((k) => k.parentId === item.id));
     const done = leaves.filter(({ item }) => item.completed).length;
-    const head = single ? `Drills: ${done} of ${leaves.length} done` : `- ${shortDate(w.date)} ${clean(w.title)} (${statusWord(w.status)}, drills ${done}/${leaves.length} done)`;
+    const wcat = WORKOUT_CATEGORY_LABEL[inferWorkoutCategory(w.category, es)];
+    const head = single ? `Type: ${wcat} · Drills: ${done} of ${leaves.length} done` : `- ${shortDate(w.date)} ${clean(w.title)} [${wcat}] (${statusWord(w.status)}, drills ${done}/${leaves.length} done)`;
     const lines: string[] = [];
     for (const { item: e, depth } of tree) {
       if (e.notes?.trim()) notes.push(`${shortDate(w.date)} ${clean(e.name)}: ${clean(e.notes)}`);
@@ -221,6 +236,10 @@ export function buildApexSummary(data: SummaryData, range: DateRange, opts: Buil
         const gm = filterRows(sh, { context: 'game' });
         if (pr.length) { const a = aggregate(pr); parts.push(`${a.makes}/${a.attempts} shots, ${formatPct(a.pct)}`); }
         if (gm.length) { const a = aggregate(gm); parts.push(`game ${a.makes}/${a.attempts} shots, ${formatPct(a.pct)}`); }
+      }
+      if (kindOf(e) === 'lift') {
+        const mine = lifts.filter((s) => s.drillEntryId === e.id && countsAsDone(s)).sort((a, b) => a.setIndex - b.setIndex);
+        parts.push(mine.length ? `${mine.length} set${mine.length === 1 ? '' : 's'}: ${setsText(mine)}` : `no sets logged (target ${liftTargetText(e.lift)})`);
       }
       for (const f of STAT_FIELDS) {
         const v = e.statValues?.[f];

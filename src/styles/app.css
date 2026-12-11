@@ -478,3 +478,111 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .share-entry { margin: var(--space-3) 0; }
 .stats-head { padding-bottom: 0; }
 .stats-head + .screen { padding-top: 0; }
+
+/* ---------- FSE-5: workout categories, quick-add builder, gym lift logger ---------- */
+/* Category hues come from PIXEL's tokens (cat-basketball / cat-film / cat-strength / perf-high); always paired with icon + label. */
+.c-shooting { --cat: var(--color-cat-basketball); }
+.c-handling { --cat: var(--color-cat-film); }
+.c-gym { --cat: var(--color-cat-strength); }
+.c-finishing { --cat: var(--color-perf-high); }
+.cat-tile { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--radius-md); color: var(--cat); background: color-mix(in srgb, var(--cat) 14%, var(--color-bg-surface)); border: 1px solid color-mix(in srgb, var(--cat) 35%, transparent); }
+.cat-tile.sm { width: 40px; height: 40px; border-radius: 12px; }
+.cat-tile.xs { width: 32px; height: 32px; border-radius: 10px; }
+.cat-chip { color: var(--cat); background: color-mix(in srgb, var(--cat) 12%, var(--color-bg-overlay)); }
+.inline-cat { color: var(--cat); vertical-align: -2px; }
+.field-label { display: block; margin: var(--space-3) 0 var(--space-2); font-size: var(--type-label-size); font-weight: 600; color: var(--color-text-secondary); }
+.head-with-icon { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.hero-head { display: flex; align-items: center; gap: var(--space-3); }
+.hero-head .hero-title { margin: 0; min-width: 0; }
+.wfocus { margin: 0 0 var(--space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline li .cat-tile.xs { width: 28px; height: 28px; }
+.act-main .cat-tile.sm { margin-left: calc(-1 * var(--space-2)); }
+
+/* Workout-type picker (builder top): 4 equal tiles, 64 px high */
+.cat-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.cat-picker button { min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: var(--space-2) 2px; border-radius: var(--radius-md); background: var(--color-bg-surface); border: 1.5px solid var(--color-border-default); color: var(--color-text-secondary); font-size: 12px; font-weight: 600; line-height: 1.15; text-align: center; }
+.cat-picker button svg { color: var(--cat); }
+.cat-picker button.on { border-color: var(--cat); color: var(--color-text-primary); background: color-mix(in srgb, var(--cat) 14%, var(--color-bg-surface)); box-shadow: inset 0 -3px 0 var(--cat); }
+.builder-meta { align-items: end; }
+.builder-meta .field { margin-bottom: 0; }
+
+/* Train → Workouts filter */
+.cat-filter { display: grid; grid-template-columns: 1.3fr repeat(4, 1fr); gap: var(--space-1); margin: 0 0 var(--space-3); }
+.cat-filter button { min-height: 48px; padding: 0 4px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; background: var(--color-bg-surface); border: 1px solid var(--color-border-subtle); color: var(--color-text-secondary); font-size: 14px; }
+.cat-filter button svg { color: var(--cat); }
+.cat-filter button.on { border-color: var(--cat, var(--color-accent)); color: var(--color-text-primary); background: var(--color-bg-overlay); }
+.cat-filter b { font-family: var(--font-display); font-size: 18px; }
+
+/* Builder rows */
+.tree .card.node .cat-tile.xs { margin-right: 2px; }
+.tree .card.node.editing { background: var(--color-bg-raised); }
+.size-chip.lift .size-val { width: 64px; }
+.size-chip.lift .size-val b { font-size: 18px; white-space: nowrap; }
+.drill-editor { width: 100%; }
+.drill-editor.inline { flex: 1 1 100%; border-top: 1px solid var(--color-border-subtle); padding-top: var(--space-2); margin-top: var(--space-1); }
+.drill-editor .field { margin: var(--space-2) 0; }
+.kind-seg button { min-height: 48px; }
+.lift-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); align-items: end; }
+.stepper.sm { display: flex; width: 100%; justify-content: space-between; }
+.stepper.sm button { width: 48px; height: 48px; min-height: 48px; font-size: 24px; }
+.stepper.sm b { font-family: var(--font-display); font-size: 24px; color: var(--color-text-primary); }
+.bw-toggle { height: 48px; min-height: 48px; justify-content: center; font-size: 16px; }
+.cat-mini { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }
+.cat-mini button { min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; border-radius: 12px; background: var(--color-bg-inset); border: 1px solid var(--color-border-default); color: var(--color-text-tertiary); }
+.cat-mini button svg { color: var(--cat); }
+.cat-mini button small { font-size: 11px; line-height: 1.1; }
+.cat-mini button.on { border-color: var(--cat); color: var(--color-text-primary); background: color-mix(in srgb, var(--cat) 12%, var(--color-bg-inset)); }
+.editor-actions { display: flex; gap: var(--space-1); justify-content: flex-start; margin-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); padding-top: var(--space-2); }
+.editor-actions .icon-btn { width: 48px; height: 48px; border: 1px solid var(--color-border-default); border-radius: 12px; }
+.editor-save { justify-content: flex-end; }
+.editor-save .btn { min-width: 112px; }
+
+/* Quick add */
+.quick-add { margin-top: var(--space-4); }
+.qa-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); margin: var(--space-2) 0 var(--space-3); }
+.qa-tabs button { min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; border-radius: 12px; background: transparent; border: 1px solid var(--color-border-subtle); color: var(--color-text-tertiary); font-size: 11px; font-weight: 600; line-height: 1.1; }
+.qa-tabs button svg { color: var(--cat); }
+.qa-tabs button.on { color: var(--color-text-primary); border-color: var(--cat); background: color-mix(in srgb, var(--cat) 12%, var(--color-bg-surface)); }
+.qa-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.qa-chip { min-height: 48px; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--space-3); border-radius: var(--radius-full); background: var(--color-bg-inset); border: 1px solid color-mix(in srgb, var(--cat, var(--color-border-strong)) 45%, var(--color-border-default)); color: var(--color-text-primary); font-size: 15px; font-weight: 600; max-width: 100%; }
+.qa-chip > svg { color: var(--cat, var(--color-accent)); flex: none; }
+.qa-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qa-chip small { color: var(--color-text-tertiary); font-weight: 500; font-size: 12px; white-space: nowrap; }
+.qa-chip:active { transform: scale(.97); }
+.qa-chip.mine { border-style: dashed; }
+.qa-chip.custom { border: 1.5px dashed var(--color-accent); color: var(--color-accent-bright); background: transparent; }
+.picker-group { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.picker-row { justify-content: flex-start; gap: var(--space-2); }
+
+/* Gym lift logger */
+.lift-tracker { padding-bottom: 130px; }
+.lift-overline { display: inline-flex; align-items: center; gap: 6px; color: var(--color-cat-strength); }
+.lift-tracker .tile b.vol { font-size: 26px; }
+.lift-tracker .tile b small { font-size: 18px; color: var(--color-text-tertiary); }
+.last-time { margin: var(--space-2) 0; }
+.lift-head, .lift-row { display: grid; grid-template-columns: 28px minmax(0, 1.5fr) minmax(0, 1fr) 52px 40px; gap: var(--space-2); align-items: center; }
+.lift-head { font-size: var(--type-caption-size); color: var(--color-text-tertiary); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 0 0 var(--space-1); }
+.lift-rows { margin: 0 0 var(--space-3); }
+.lift-row { min-height: 64px; border-bottom: 1px solid var(--color-border-subtle); padding: var(--space-1) 0; }
+.lift-row .set-no { font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--color-text-secondary); text-align: center; }
+.lift-row input { width: 100%; min-width: 0; min-height: 48px; text-align: center; font-family: var(--font-display); font-size: 22px; font-weight: 700; border-radius: var(--radius-full); padding: 0 6px; }
+.lift-row .w-cell { display: flex; gap: 4px; min-width: 0; }
+.lift-row .w-cell input { flex: 1; }
+.lift-row .bw { flex: none; width: 44px; min-height: 48px; padding: 0; border-radius: 12px; font-size: 12px; font-weight: 700; background: var(--color-bg-inset); border: 1px solid var(--color-border-default); color: var(--color-text-tertiary); }
+.lift-row .bw.on { color: var(--color-cat-strength); border-color: color-mix(in srgb, var(--color-cat-strength) 50%, transparent); }
+.lift-row .set-check { width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 14px; background: var(--color-bg-inset); border: 1.5px solid var(--color-border-strong); color: var(--color-text-disabled); display: grid; place-items: center; }
+.lift-row .set-check.on { background: var(--color-success); border-color: var(--color-success); color: var(--color-bg-canvas); }
+.lift-row.done input { border-color: color-mix(in srgb, var(--color-success) 50%, var(--color-border-default)); }
+.lift-row.draft input { color: var(--color-text-secondary); }
+.lift-row .set-del { width: 40px; height: 48px; color: var(--color-text-tertiary); }
+.lift-bar { gap: 0; }
+.lift-res b { font-size: 18px; }
+.lift-res small { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+
+/* Stats → Gym lifts */
+.gym-stats { margin-top: var(--space-5); }
+.with-icon { display: flex; align-items: center; gap: var(--space-2); }
+.gym-tiles .tile b.vol { font-size: 24px; }
+.node-title { display: flex; align-items: center; gap: 6px; }
+.node-cat { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: var(--cat); background: color-mix(in srgb, var(--cat) 14%, transparent); }
+.overline.lift-overline { color: var(--color-cat-strength); }

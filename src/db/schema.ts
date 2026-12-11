@@ -33,17 +33,26 @@ export const V1_STORES: Record<string, string> = {
   editLog: 'id, [entity+entityId], at',
 };
 
-export const APP_SCHEMA: SchemaVersion[] = [{ version: 1, stores: V1_STORES }];
+/**
+ * v2 (FSE-5, 11 Dec 2026): gym lifts. ADDITIVE ONLY: one new table, no existing table or index changes, no data rewrite.
+ * Workout / drill categories and drill kinds are optional fields on existing rows (no index needed) and are inferred
+ * for older rows at read time, so nothing on the phone has to be migrated in place.
+ */
+export const V2_STORES: Record<string, string> = {
+  liftSets: 'id, workoutId, drillEntryId, date',
+};
+
+export const APP_SCHEMA: SchemaVersion[] = [{ version: 1, stores: V1_STORES }, { version: 2, stores: V2_STORES }];
 
 /**
  * TEST-ONLY additive version used to prove "app updates preserve data" end-to-end.
  * It is included only in a build made with VITE_BHQ_TEST_SCHEMA_BUMP=1 (never shipped).
  */
 export const TEST_BUMP_VERSION: SchemaVersion = {
-  version: 2,
+  version: 3,
   stores: { migrationProbe: 'id' },
   upgrade: async (tx) => {
-    await tx.table('migrationProbe').put({ id: 'probe', note: 'v2 additive migration ran', at: new Date().toISOString() });
+    await tx.table('migrationProbe').put({ id: 'probe', note: 'v3 additive migration ran', at: new Date().toISOString() });
   },
 };
 

@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { EditLogRow, SettingsRow, ShotEntry, ShotLocation, ShotType } from '../domain/types';
+import type { LiftSet } from '../domain/lifts';
 import { makeBackupFile, type BackupFile, type Tables } from '../backup/format';
 import { APP_SCHEMA, DB_NAME, SAFETY_DB_NAME, TEST_BUMP_VERSION, mergedStores, primaryKeyOf, type SchemaVersion } from './schema';
 import { NewerDatabaseError } from './errors';
@@ -12,6 +13,8 @@ export type BhqDb = Dexie & {
   shotLocations: Table<ShotLocation, string>;
   shotTypes: Table<ShotType, string>;
   editLog: Table<EditLogRow, string>;
+  /** schema v2+ (gym lifts) */
+  liftSets: Table<LiftSet, string>;
   /** schema the db was created with (for backups) */
   bhqVersions: SchemaVersion[];
 };

@@ -4,7 +4,8 @@ import { fitRadius, onCourt, performanceBand, spotState, spotStats, type SpotSta
 import { todayLocal } from '../domain/dates';
 import { aggregate, formatPct } from '../domain/stats';
 import { CATEGORY_LABEL, type ShotCategory, type ShotEntry, type ShotLocation, type ShotType } from '../domain/types';
-import type { DrillEntry, Workout } from '../domain/workouts';
+import { kindOf, type DrillEntry, type Workout } from '../domain/workouts';
+import { LiftTracker } from './LiftTracker';
 import { validateCounts } from '../domain/validation';
 import { friendlyMessage } from '../db/errors';
 import { type ShotKey } from '../db/repo/shots';
@@ -28,7 +29,19 @@ const PX = 3.5; // court units (2/ft) -> PIXEL viewBox px (7/ft)
  * Quick session: drillEntryId undefined (rows with no workout/drill on the chosen date).
  * Drill mode: rows keyed to that drill entry of a scheduled workout.
  */
-export function TrackerScreen(props: { drillEntryId?: string; date: string; setDate: (d: string) => void; go?: (route: string, replace?: boolean) => void; onShareWorkout?: (workoutId: string) => void }) {
+type TrackerProps = { drillEntryId?: string; date: string; setDate: (d: string) => void; go?: (route: string, replace?: boolean) => void; onShareWorkout?: (workoutId: string) => void };
+
+/** Route #/track[/<drillEntryId>]: the set logger for a gym lift (FSE-5), else the shooting tracker. */
+export function TrackerScreen(props: TrackerProps) {
+  const db = useDb();
+  const id = props.drillEntryId;
+  const res = useLiveQuery(async () => ({ id, e: id ? ((await workoutTables(db).entries.get(id)) as DrillEntry | undefined) : undefined }), [id]);
+  if (id && (!res || res.id !== id)) return <p className="meta screen" data-testid="tracker-loading">Loading…</p>;
+  if (res?.e && kindOf(res.e) === 'lift') return <LiftTracker drillEntryId={id!} go={props.go} onShareWorkout={props.onShareWorkout} />;
+  return <ShotTracker {...props} />;
+}
+
+function ShotTracker(props: TrackerProps) {
   const db = useDb();
   const settings = useSettings();
   const queue = useMemo(() => createTapQueue(db), [db]);

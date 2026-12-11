@@ -6,6 +6,8 @@ import { getSettings } from '../db/repo/settings';
 import { DEFAULT_SETTINGS } from '../domain/types';
 import { useDb } from './context';
 import { StatCard } from './StatCard';
+import { fmtVolume, summarizeLifts, type LiftSet } from '../domain/lifts';
+import { CategoryIcon } from './categoryIcons';
 
 export function StatsScreen(props: { date: string; setDate: (d: string) => void }) {
   const db = useDb();
@@ -17,6 +19,8 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
   // undefined = still loading. The names must be here BEFORE the by-spot tables draw (see Table).
   const locations = useLiveQuery(() => db.shotLocations.toArray(), []) as ShotLocation[] | undefined;
   const types = useLiveQuery(() => db.shotTypes.toArray(), []) as ShotType[] | undefined;
+  const lifts = useLiveQuery(() => db.liftSets.where('date').between(from, to, true, true).toArray(), [from, to], [] as LiftSet[]);
+  const gym = summarizeLifts(lifts, from, to);
   const th = settings.smallSampleThreshold;
   const cur = summarize(rows, 'practice', from, to);
   const prev = summarize(rows, 'practice', pFrom, pTo);
@@ -60,6 +64,25 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
       <Table rows={locations ? byLoc.map(([id, a]) => ({ id, name: name(locations, id, 'spot'), agg: a })) : null} th={th} testId="by-location" />
       <h2>By shot type</h2>
       <Table rows={types ? byType.map(([id, a]) => ({ id, name: name(types, id, 'shot type'), agg: a })) : null} th={th} testId="by-type" />
+      {gym.sets > 0 && (
+        <section className="gym-stats" aria-labelledby="gym-h" data-testid="gym-stats">
+          <h2 id="gym-h" className="with-icon"><span className="cat-tile c-gym sm"><CategoryIcon category="gym" size={20} /></span> Gym lifts</h2>
+          <p className="muted">Ticked sets only. Kept separate from shooting — lifts never change your shooting %.</p>
+          <div className="tiles gym-tiles">
+            <div className="tile"><span className="stat-label">Sessions</span><b className="num" data-testid="gym-sessions">{gym.sessions}</b></div>
+            <div className="tile"><span className="stat-label">Sets</span><b className="num" data-testid="gym-sets">{gym.sets}</b></div>
+            <div className="tile"><span className="stat-label">Volume</span><b className="num vol" data-testid="gym-volume">{fmtVolume(gym.volumeKg)}</b></div>
+          </div>
+          <table className="tbl" data-testid="gym-by-exercise">
+            <thead><tr><th>Exercise</th><th>Sets</th><th>Top</th></tr></thead>
+            <tbody>
+              {gym.byExercise.map((e) => (
+                <tr key={e.name.toLowerCase()} data-testid="gym-row"><td><b>{e.name}</b><div className="meta">{e.setsText}</div></td><td className="num">{e.sets}</td><td className="num">{e.topKg !== null ? `${e.topKg} kg` : 'BW'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
     </section>
   );
 }
