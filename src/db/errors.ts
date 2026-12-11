@@ -1,9 +1,17 @@
-export type StorageErrorKind = 'unavailable' | 'quota' | 'blocked' | 'version-newer' | 'closed' | 'validation' | 'unknown';
+export type StorageErrorKind = 'unavailable' | 'quota' | 'blocked' | 'version-newer' | 'closed' | 'validation' | 'stalled' | 'unknown';
 
 export class ValidationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'ValidationError';
+  }
+}
+
+/** A write did not finish in time. It may still complete later; we stop waiting so nothing hangs on "Saving…". */
+export class WriteStalledError extends Error {
+  constructor() {
+    super('The phone is taking too long to save. Wait a moment and check your numbers; nothing is lost from the screen.');
+    this.name = 'WriteStalledError';
   }
 }
 
@@ -28,6 +36,7 @@ function names(e: unknown): string[] {
 export function classifyError(e: unknown): StorageErrorKind {
   const n = names(e);
   if (n.includes('ValidationError')) return 'validation';
+  if (n.includes('WriteStalledError')) return 'stalled';
   if (n.includes('NewerDatabaseError') || n.includes('VersionError')) return 'version-newer';
   if (n.includes('QuotaExceededError')) return 'quota';
   if (n.includes('MissingAPIError')) return 'unavailable';
@@ -39,6 +48,8 @@ export function classifyError(e: unknown): StorageErrorKind {
 export function friendlyMessage(e: unknown): string {
   switch (classifyError(e)) {
     case 'validation':
+      return (e as Error).message;
+    case 'stalled':
       return (e as Error).message;
     case 'quota':
       return 'Your phone is out of storage space. The last change was NOT saved. Free up space and export a backup.';

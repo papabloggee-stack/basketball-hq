@@ -1,11 +1,11 @@
 # Basketball HQ 2.0 — Testing
 
-Last full run: **11 Dec 2026, ~01:05 (Moscow time, UTC+3), after the PIXEL v1.1 changes**, on FORGE's build box. Commands and actual results:
+Last full run: **11 Dec 2026, ~09:45 (Moscow time, UTC+3), after the table-edit / Saving-pill fix**, on FORGE's build box. Commands and actual results:
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit (Vitest + fake IndexedDB) | `npx vitest run` | **70 passed, 0 failed** (9 files) |
-| End-to-end (Playwright, Chromium, Pixel 7 emulation) | `npm run build:e2e && npx playwright test` | **17 passed, 0 failed** |
+| Unit (Vitest + fake IndexedDB) | `npx vitest run` | **79 passed, 0 failed** (10 files) |
+| End-to-end (Playwright, Chromium, Pixel 7 emulation) | `npm run build:e2e && npx playwright test` | **25 passed, 0 failed** |
 
 ## What the end-to-end tests cover
 - **Gate A persistence:** data survives reload and closing/reopening the browser; "no data" shown as "—", never 0%; invalid input (makes > attempts, non-numbers) rejected and nothing saved; stats worked example correct; works offline; delete → Undo survives reload.
@@ -17,6 +17,11 @@ Last full run: **11 Dec 2026, ~01:05 (Moscow time, UTC+3), after the PIXEL v1.1 
 - **Unit (new):** overlap detection (overlap, back-to-back, untimed, deleted, missing duration), duration estimate, contested allowed for 3PT/mid/finishing and rejected for free throws. Trend arrows need ≥ 50 attempts in both periods and FG% excludes FT (already covered by `stats.test.ts`).
 - **Mobile layout:** every main screen (Home, Schedule, Train, Stats, More, Log, Data, Settings, quick tracker): no horizontal scroll, controls ≥ 48 px tall (the header save pill is 36 px with a 48 px tap area and is excluded), `viewport-fit=cover`, bottom bars use `calc(16px + env(safe-area-inset-bottom, 0px))`, viewport meta has `interactive-widget=resizes-content` (PIXEL §14.4).
 - **Screenshot pass** (390×844): data entered through the real UI, 28 screenshots in `../app-screens/`. Side-by-side images against PIXEL's mockups are in `../app-screens/compare/` (PIXEL left, app right; 19 pairs, made with a Pillow script, eyeballed, not pixel-diffed).
+
+## Table-edit / save-pill fix (11 Dec)
+- `tests/e2e/tracker-edit.spec.ts` (8 tests): typing digit by digit with no blur at the end (exact values from the phone bug: 3/3, 3/15, 4/12, 6/19, 10/11 → 26/60, 43.3%), same on a 6x slower CPU with the keyboard resizing the viewport and CDP-inserted text, made > attempts message, no error on the in-between "1" of "15", leaving the screen right after typing, re-editing replaces (never adds) plus Make/Miss/Undo, two pages on the same origin, and a backup after edits containing the edited numbers. All 8 FAILED on the old build and pass now.
+- `tests/unit/tableEdit.test.ts` (9 tests): absolute `replace` / `editRow` ops, a rejected edit does not wedge the queue, a hung write times out and the queue continues, save-pill watchdog (error instead of "Saving…", recovers to Saved), a throwing listener cannot break saving, backup after edits.
+- Not reproduced in any simulation: the stuck "Saving…" itself. It is covered defensively (watchdog + queue timeout). The "Still opening…" blocked-open screen is not covered by an automated test.
 
 ## Test-harness notes
 - `npx playwright test` serves the existing `dist/` build. Run `npm run build:e2e` first, or you are testing a stale build (this happened once during this round).

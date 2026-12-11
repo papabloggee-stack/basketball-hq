@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { fitRadius, onCourt, performanceBand, spotState, spotStats, type SpotState, type SpotStat } from '../domain/court';
 import { todayLocal } from '../domain/dates';
 import { aggregate, formatPct } from '../domain/stats';
@@ -7,7 +7,7 @@ import { CATEGORY_LABEL, type ShotCategory, type ShotEntry, type ShotLocation, t
 import type { DrillEntry, Workout } from '../domain/workouts';
 import { validateCounts } from '../domain/validation';
 import { friendlyMessage } from '../db/errors';
-import { updateShot, type ShotKey } from '../db/repo/shots';
+import { type ShotKey } from '../db/repo/shots';
 import { updateSettings } from '../db/repo/settings';
 import { autoCheckDrill, setDrillEntrySetSize, workoutTables } from '../db/repo/workouts';
 import { createTapQueue } from '../db/tapQueue';
@@ -46,15 +46,20 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
   const types = useLiveQuery(() => db.shotTypes.orderBy('sortOrder').filter((t) => !t.deletedAt).toArray(), [], [] as ShotType[]);
   const res = useLiveQuery(async () => ({ k: `${date}|${props.drillEntryId ?? ''}`, rows: await db.shotEntries.where('date').equals(date).toArray() }), [date, props.drillEntryId]);
   const loaded = res?.k === `${date}|${props.drillEntryId ?? ''}`;
-  const rows: ShotEntry[] = (loaded ? res.rows : []).filter(
+  const rows: ShotEntry[] = useMemo(() => (loaded ? res.rows : []).filter(
     (r) => !r.deletedAt && r.context === 'practice' && r.category === category &&
       (drillMode ? r.drillEntryId === props.drillEntryId : r.drillEntryId === null && r.workoutId === null),
-  );
+  ), [res, loaded, category, drillMode, props.drillEntryId]);
 
-  const usedLoc = new Set(rows.map((r) => r.locationId));
-  const spotsLocs = locations.filter((l) => (l.defaultCategory ?? 'three') === category && (!l.deletedAt || usedLoc.has(l.id)));
-  const spots = spotStats(rows, spotsLocs, category);
-  const total = aggregate(rows);
+  const usedLoc = useMemo(() => new Set(rows.map((r) => r.locationId)), [rows]);
+  const spotsLocs = useMemo(() => locations.filter((l) => (l.defaultCategory ?? 'three') === category && (!l.deletedAt || usedLoc.has(l.id))), [locations, category, usedLoc]);
+  const spots = useMemo(() => spotStats(rows, spotsLocs, category), [rows, spotsLocs, category]);
+  const total = useMemo(() => aggregate(rows), [rows]);
+  const rowsByLoc = useMemo(() => {
+    const m = new Map<string, ShotEntry[]>();
+    for (const r of rows) { const k = r.locationId ?? ''; const l = m.get(k); if (l) l.push(r); else m.set(k, [r]); }
+    return m;
+  }, [rows]);
 
   const [shotTypeId, setShotTypeId] = useState<string>('');
   const [contested, setContested] = useState<boolean>(false); // Open by default in workouts (PIXEL §9.5.3)
@@ -87,10 +92,11 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
   }, [loaded, spots.length, category, selected, drill?.name]);
 
   const sel = spots.find((s) => s.location.id === selected) ?? null;
-  const keyFor = (locationId: string): ShotKey => ({
+  const keyFor = useCallback((locationId: string): ShotKey => ({
     date, context: 'practice', workoutId: drillMode ? (drill?.workoutId ?? null) : null, drillEntryId: drillMode ? props.drillEntryId! : null,
     category, locationId, shotTypeId: shotTypeId || null, contested: category === 'ft' ? null : contested,
-  });
+  }), [date, drillMode, drill?.workoutId, props.drillEntryId, category, shotTypeId, contested]);
+  const selectSpot = useCallback((id: string) => { setSelected(id); setSetTaps(0); }, []);
 
   const showToast = (text: string) => {
     setToast(text);
@@ -203,7 +209,7 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
           <div className="tile"><span className="stat-label">Attempts</span><b className="num" data-testid="sum-att">{total.attempts}</b></div>
           <div className="tile"><span className="stat-label">{PCT_LABEL[category]}</span><b className="num accent" data-testid="sum-pct">{formatPct(total.pct)}</b></div>
         </div>
-        <Court spots={spots} selected={selected} threshold={settings.smallSampleThreshold} thresholds={settings.perfThresholds} onSelect={(id) => { setSelected(id); setSetTaps(0); }} />
+        <Court spots={spots} selected={selected} threshold={settings.smallSampleThreshold} thresholds={settings.perfThresholds} onSelect={selectSpot} />
         <p className="muted court-note" data-testid="court-orientation">Shooter’s view · hoop at top · your right = screen right. Grey hatched = under {settings.smallSampleThreshold} shots (a snapshot, not a skill rating). Dashed empty ring = nothing logged.</p>
         <Legend />
       </div>
@@ -214,8 +220,8 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
           <thead><tr><th>Shot location</th><th>Made</th><th>Att.</th><th>%</th></tr></thead>
           <tbody>
             {spots.map((s) => (
-              <SpotRow key={`${s.location.id}|${date}|${props.drillEntryId ?? ''}|${category}`} s={s} rows={rows.filter((r) => r.locationId === s.location.id)}
-                selected={selected === s.location.id} onSelect={() => { setSelected(s.location.id); setSetTaps(0); }} keyFor={keyFor} queue={queue} threshold={settings.smallSampleThreshold} />
+              <SpotRow key={`${s.location.id}|${date}|${props.drillEntryId ?? ''}|${category}`} s={s} rows={rowsByLoc.get(s.location.id) ?? NO_ROWS}
+                selected={selected === s.location.id} onSelect={selectSpot} keyFor={keyFor} queue={queue} threshold={settings.smallSampleThreshold} />
             ))}
             <tr className="total"><td>Total</td><td className="num">{total.makes}</td><td className="num">{total.attempts}</td><td className="num">{formatPct(total.pct)}</td></tr>
           </tbody>
@@ -267,7 +273,8 @@ const GLYPH: Record<'high' | 'mid' | 'low', string> = {
   low: 'M0 5 L5 -4 L-5 -4 Z',
 };
 
-export function Court(props: { spots: SpotStat[]; selected: string | null; threshold: number; thresholds: import('../domain/types').PerfThresholds; onSelect: (id: string) => void; dense?: boolean }) {
+export const Court = memo(CourtImpl);
+function CourtImpl(props: { spots: SpotStat[]; selected: string | null; threshold: number; thresholds: import('../domain/types').PerfThresholds; onSelect: (id: string) => void; dense?: boolean }) {
   const shown = props.spots.filter((s) => onCourt(s.location));
   const pts = shown.map((s) => ({ x: s.location.courtX! * PX, y: s.location.courtY! * PX }));
   const r = fitRadius(pts, props.dense ? 21 : 29, 14, 2);
@@ -333,8 +340,11 @@ export function Legend() {
   );
 }
 
-function SpotRow(props: { s: SpotStat; rows: ShotEntry[]; selected: boolean; onSelect: () => void; keyFor: (loc: string) => ShotKey; queue: ReturnType<typeof createTapQueue>; threshold: number }) {
-  const db = useDb();
+/** How long typing must pause before a valid edit is saved. Phones often never fire "blur" (the keyboard just closes), so we cannot rely on it. */
+export const EDIT_DEBOUNCE_MS = 600;
+
+const NO_ROWS: ShotEntry[] = [];
+const SpotRow = memo(function SpotRow(props: { s: SpotStat; rows: ShotEntry[]; selected: boolean; onSelect: (id: string) => void; keyFor: (loc: string) => ShotKey; queue: ReturnType<typeof createTapQueue>; threshold: number }) {
   const { s } = props;
   const single = props.rows.length === 1 ? props.rows[0]! : null;
   const canEdit = props.rows.length <= 1 && !s.location.deletedAt;
@@ -343,32 +353,81 @@ function SpotRow(props: { s: SpotStat; rows: ShotEntry[]; selected: boolean; onS
   const [err, setErr] = useState<string | null>(null);
   const latest = useRef({ m, a });
   latest.current = { m, a };
-  useEffect(() => { setM(single ? String(single.makes) : ''); setA(single ? String(single.attempts) : ''); }, [single?.makes, single?.attempts, single?.id]);
-  const commit = async () => {
+  const dirty = useRef(false); // typed text not yet confirmed saved
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const busy = useRef(false);
+  const again = useRef(false);
+  const mounted = useRef(true);
+  const ctx = useRef({ single, props });
+  ctx.current = { single, props };
+
+  // Show what is stored, but never overwrite text the user is still typing.
+  useEffect(() => {
+    if (dirty.current) return;
+    setM(single ? String(single.makes) : '');
+    setA(single ? String(single.attempts) : '');
+  }, [single?.makes, single?.attempts, single?.id]);
+
+  const clearTimer = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
+  const commit = async (showErrors: boolean) => {
+    clearTimer();
+    if (busy.current) { again.current = true; return; }
     const { m: mm, a: aa } = latest.current;
-    if (!single && mm.trim() === '' && aa.trim() === '') { setErr(null); return; }
-    if (single && mm === String(single.makes) && aa === String(single.attempts)) { setErr(null); return; }
-    if (mm.trim() === '' || aa.trim() === '') { setErr(null); return; } // wait for both
+    const { single: cur, props: p } = ctx.current;
+    if (!cur && mm.trim() === '' && aa.trim() === '') { dirty.current = false; if (mounted.current) setErr(null); return; }
+    if (cur && mm === String(cur.makes) && aa === String(cur.attempts)) { dirty.current = false; if (mounted.current) setErr(null); return; }
+    if (mm.trim() === '' || aa.trim() === '') { if (mounted.current) setErr(showErrors ? 'Fill in both made and attempts.' : null); return; } // keep what was typed; wait for the other box
     const v = validateCounts(mm, aa);
-    if (!v.ok) { setErr(v.error); return; }
-    setErr(null);
+    if (!v.ok) { if (mounted.current) setErr(v.error); return; } // typed text stays on screen, nothing is saved
+    if (mounted.current) setErr(null);
+    busy.current = true;
     try {
-      if (single) await updateShot(db, single.id, { makes: mm, attempts: aa });
-      else await props.queue.tap(props.keyFor(s.location.id), { kind: 'set', makes: v.makes, attempts: v.attempts }, `Edit · ${s.location.name}`);
-    } catch (e) { setErr(friendlyMessage(e)); }
+      await p.queue.tap(p.keyFor(p.s.location.id), cur ? { kind: 'editRow', id: cur.id, makes: v.makes, attempts: v.attempts } : { kind: 'replace', makes: v.makes, attempts: v.attempts }, `Edit · ${p.s.location.name}`);
+      if (latest.current.m === mm && latest.current.a === aa) dirty.current = false;
+    } catch (e) {
+      if (mounted.current) setErr(`${friendlyMessage(e)} Not saved.`);
+    } finally {
+      busy.current = false;
+      if (again.current) { again.current = false; void commit(showErrors); }
+    }
   };
+  const schedule = () => { clearTimer(); timer.current = setTimeout(() => void commit(true), EDIT_DEBOUNCE_MS); };
+  const onType = (which: 'm' | 'a', value: string) => {
+    dirty.current = true;
+    if (which === 'm') setM(value); else setA(value);
+    latest.current = which === 'm' ? { m: value, a: latest.current.a } : { m: latest.current.m, a: value };
+    setErr(null);
+    schedule();
+  };
+  // Save pending typing when the app is hidden, closed, or this screen goes away (e.g. Android back gesture).
+  const flush = () => { if (dirty.current) void commit(false); };
+  useEffect(() => {
+    mounted.current = true;
+    const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flush);
+      flush();
+      clearTimer();
+      mounted.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const st = spotState(s.category, s.agg, { smallSample: props.threshold });
   return (
     <>
-      <tr className={props.selected ? 'sel' : ''} onClick={props.onSelect} data-testid={`row-${s.location.id}`}>
+      <tr className={props.selected ? 'sel' : ''} onClick={() => props.onSelect(s.location.id)} data-testid={`row-${s.location.id}`}>
         <td>{s.location.name}{s.location.deletedAt ? ' (archived)' : ''}{props.rows.length > 1 && <div className="muted">{props.rows.length} entries (types) · edit in Log</div>}</td>
-        <td>{canEdit ? <input aria-label={`${s.location.name} made`} inputMode="numeric" className={`num pill ${err ? 'bad' : ''}`} value={m} onChange={(e) => setM(e.target.value)} onBlur={commit} data-testid={`pill-made-${s.location.id}`} /> : <span className="num">{s.agg.makes}</span>}</td>
-        <td>{canEdit ? <input aria-label={`${s.location.name} attempts`} inputMode="numeric" className={`num pill ${err ? 'bad' : ''}`} value={a} onChange={(e) => setA(e.target.value)} onBlur={commit} data-testid={`pill-att-${s.location.id}`} /> : <span className="num">{s.agg.attempts}</span>}</td>
+        <td>{canEdit ? <input aria-label={`${s.location.name} made`} inputMode="numeric" pattern="[0-9]*" autoComplete="off" className={`num pill ${err ? 'bad' : ''}`} value={m} onChange={(e) => onType('m', e.target.value)} onBlur={() => void commit(true)} data-testid={`pill-made-${s.location.id}`} /> : <span className="num">{s.agg.makes}</span>}</td>
+        <td>{canEdit ? <input aria-label={`${s.location.name} attempts`} inputMode="numeric" pattern="[0-9]*" autoComplete="off" className={`num pill ${err ? 'bad' : ''}`} value={a} onChange={(e) => onType('a', e.target.value)} onBlur={() => void commit(true)} data-testid={`pill-att-${s.location.id}`} /> : <span className="num">{s.agg.attempts}</span>}</td>
         <td className={`num pct st-${st}`} data-testid={`pct-${s.location.id}`}>{formatPct(s.agg.pct, 0)}</td>
       </tr>
-      {err && <tr><td colSpan={4} className="error" role="alert" data-testid={`err-${s.location.id}`}>⚠ {err} Not saved.</td></tr>}
+      {err && <tr><td colSpan={4} className="error" role="alert" data-testid={`err-${s.location.id}`}>⚠ {err} {/Not saved/.test(err) ? '' : 'Not saved yet.'}</td></tr>}
     </>
   );
-}
+});
 
 export { todayLocal };

@@ -20,7 +20,7 @@ export interface NewShotInput {
   drillEntryId?: string | null;
 }
 
-function assertValid(row: ShotEntry): ShotEntry {
+export function assertValid(row: ShotEntry): ShotEntry {
   const r = shotEntrySchema.safeParse(row);
   if (!r.success) throw new ValidationError(r.error.issues[0]?.message ?? 'Invalid shot entry');
   return row;

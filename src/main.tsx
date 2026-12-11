@@ -14,6 +14,20 @@ import { App } from './ui/App';
 
 const root = createRoot(document.getElementById('root')!);
 
+/** If opening the database is blocked (another copy of the app, e.g. a Chrome tab, still holds an older version), say so instead of a blank screen. */
+const BOOT_STALL_MS = 8000;
+let booted = false;
+const stallTimer = setTimeout(() => {
+  if (booted) return;
+  root.render(
+    <div className="screen" role="alert" data-testid="boot-stalled">
+      <h1>Still opening…</h1>
+      <p>Another copy of Basketball HQ (a Chrome tab or the installed app) may be open and holding up the update. Close it, then tap Reload. Nothing was changed and your data is safe.</p>
+      <button type="button" className="primary" onClick={() => location.reload()}>Reload</button>
+    </div>,
+  );
+}, BOOT_STALL_MS);
+
 async function boot() {
   try {
     const db = await openAppDb();
@@ -22,6 +36,8 @@ async function boot() {
       window.dispatchEvent(new Event('bhq-db-versionchange'));
     });
     await seedDefaults(db);
+    booted = true;
+    clearTimeout(stallTimer);
     void requestPersistentStorage();
     root.render(
       <StrictMode>
@@ -29,6 +45,8 @@ async function boot() {
       </StrictMode>,
     );
   } catch (e) {
+    booted = true;
+    clearTimeout(stallTimer);
     root.render(
       <div className="screen" role="alert" data-testid="storage-error">
         <h1>Storage problem</h1>
