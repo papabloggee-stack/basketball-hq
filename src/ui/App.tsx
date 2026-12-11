@@ -67,7 +67,7 @@ export function App({ db }: { db: BhqDb }) {
     window.addEventListener('bhq-db-versionchange', onGone);
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('bhq-db-versionchange', onGone); };
   }, []);
-  const nav = (path: string) => { location.hash = path; const r = parseRoute(location.hash); setRoute(r); if (r.parts[0] === 'schedule' && isLocalDate(r.parts[1])) setDate(r.parts[1]); window.scrollTo(0, 0); };
+  const nav = (path: string, replace = false) => { if (replace) history.replaceState(null, '', `#${path.startsWith('/') ? path : `/${path}`}`); else location.hash = path; const r = parseRoute(location.hash); setRoute(r); if (r.parts[0] === 'schedule' && isLocalDate(r.parts[1])) setDate(r.parts[1]); window.scrollTo(0, 0); };
 
   const p = route.parts;
   const fullScreen = p[0] === 'track' || (p[0] === 'train' && p[1] === 'workout') || p[0] === 'log' || (p[0] === 'more' && !!p[1]);
@@ -78,7 +78,7 @@ export function App({ db }: { db: BhqDb }) {
 
   if (p[0] === 'track') {
     title = p[1] ? 'Workout' : 'Quick shot set'; back = () => history.length > 1 ? history.back() : nav('/train');
-    screen = <TrackerScreen drillEntryId={p[1]} date={date} setDate={setDate} onShareWorkout={(workoutId) => setShare({ workoutId })} />;
+    screen = <TrackerScreen key={p[1] ?? 'quick'} drillEntryId={p[1]} date={date} setDate={setDate} go={nav} onShareWorkout={(workoutId) => setShare({ workoutId })} />;
   } else if (p[0] === 'log') {
     title = 'Log & correct'; back = () => nav('/more');
     screen = <LogScreen date={date} setDate={setDate} preset={preset} />;

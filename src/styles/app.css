@@ -299,7 +299,7 @@ li:last-child > .list-row { border-bottom: 0; }
 .numgrid .nodata { grid-column: span 2; font-family: var(--font-body); font-size: var(--type-body-sm-size); color: var(--color-text-secondary); }
 
 /* ---------- Tracker ---------- */
-.tracker { padding-bottom: 220px; }
+.tracker { padding-bottom: 290px; }
 .tracker-card { padding: var(--space-4) var(--space-3); }
 .overline-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .tracker-card .overline { color: var(--color-accent); }
@@ -315,6 +315,11 @@ li:last-child > .list-row { border-bottom: 0; }
 .qb-row2 .miss { background: var(--color-bg-raised); border: 1.5px solid var(--color-border-strong); }
 .qb-row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
 .qb-row3 button { padding: 0 var(--space-1); font-size: var(--type-body-sm-size); }
+.qb-row4 { display: grid; grid-template-columns: 1fr; gap: var(--space-2); }
+.qb-row4.has-untick { grid-template-columns: 1fr auto; }
+.qb-row4 button { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: var(--space-2); font-size: var(--type-body-sm-size); }
+.qb-row4 .done-next { background: var(--color-bg-raised); border: 1.5px solid var(--color-accent); color: var(--color-text-primary); text-align: left; }
+.qb-row4 .done-next span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 [data-theme="court"] .qb-row2 button { min-height: 76px; }
 
 /* Court (shooter's view, hoop at top) */

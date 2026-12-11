@@ -14,8 +14,9 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
   const [pFrom, pTo] = periodRange(period, previousPeriodAnchor(period, props.date));
   const settings = useLiveQuery(() => getSettings(db), [], DEFAULT_SETTINGS);
   const rows = useLiveQuery(() => db.shotEntries.where('date').between(pFrom, to, true, true).toArray(), [pFrom, to], [] as ShotEntry[]);
-  const locations = useLiveQuery(() => db.shotLocations.toArray(), [], [] as ShotLocation[]);
-  const types = useLiveQuery(() => db.shotTypes.toArray(), [], [] as ShotType[]);
+  // undefined = still loading. The names must be here BEFORE the by-spot tables draw (see Table).
+  const locations = useLiveQuery(() => db.shotLocations.toArray(), []) as ShotLocation[] | undefined;
+  const types = useLiveQuery(() => db.shotTypes.toArray(), []) as ShotType[] | undefined;
   const th = settings.smallSampleThreshold;
   const cur = summarize(rows, 'practice', from, to);
   const prev = summarize(rows, 'practice', pFrom, pTo);
@@ -23,7 +24,7 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
   const inPeriod = filterRows(rows, { context: 'practice', from, to });
   const byLoc = [...groupBy(inPeriod, (r) => r.locationId)].sort((a, b) => b[1].attempts - a[1].attempts);
   const byType = [...groupBy(inPeriod, (r) => r.shotTypeId)].sort((a, b) => b[1].attempts - a[1].attempts);
-  const name = (list: { id: string; name: string }[], id: string) => (id === '(none)' ? 'Not specified' : (list.find((x) => x.id === id)?.name ?? 'Unknown'));
+  const name = (list: { id: string; name: string }[], id: string, what: string) => (id === '(none)' ? 'Not specified' : (list.find((x) => x.id === id)?.name ?? `Unknown ${what}`));
 
   return (
     <section className="screen" aria-labelledby="stats-h">
@@ -56,21 +57,27 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
         </div>
       </div>
       <h2>By spot</h2>
-      <Table rows={byLoc.map(([id, a]) => [name(locations, id), a])} th={th} testId="by-location" />
+      <Table rows={locations ? byLoc.map(([id, a]) => ({ id, name: name(locations, id, 'spot'), agg: a })) : null} th={th} testId="by-location" />
       <h2>By shot type</h2>
-      <Table rows={byType.map(([id, a]) => [name(types, id), a])} th={th} testId="by-type" />
+      <Table rows={types ? byType.map(([id, a]) => ({ id, name: name(types, id, 'shot type'), agg: a })) : null} th={th} testId="by-type" />
     </section>
   );
 }
 
-function Table(props: { rows: [string, ReturnType<typeof summarize>['fg']][]; th: number; testId: string }) {
+/**
+ * Rows are keyed by the spot/type ID, never by the displayed name. (Keying by name caused the 11 Dec bug: while the names were
+ * still loading every row was called "Unknown", React got duplicate keys and left stale "Unknown" copies of rows on screen.)
+ * `rows === null` means the names are still loading: draw nothing rather than a row we would have to rename a moment later.
+ */
+function Table(props: { rows: { id: string; name: string; agg: ReturnType<typeof summarize>['fg'] }[] | null; th: number; testId: string }) {
+  if (!props.rows) return <p className="muted" data-testid={`${props.testId}-loading`}>Loading…</p>;
   if (!props.rows.length) return <p className="empty" data-testid={`${props.testId}-empty`}>No data for this period.</p>;
   return (
     <table className="tbl" data-testid={props.testId}>
       <thead><tr><th>Name</th><th>Result</th></tr></thead>
       <tbody>
-        {props.rows.map(([n, a]) => (
-          <tr key={n}><td>{n}</td><td className="num">{formatAgg(a)}{isSmallSample(a, props.th) && <span className="tag">small</span>}</td></tr>
+        {props.rows.map((r) => (
+          <tr key={r.id} data-testid={`by-row-${r.id}`}><td>{r.name}</td><td className="num">{formatAgg(r.agg)}{isSmallSample(r.agg, props.th) && <span className="tag">small</span>}</td></tr>
         ))}
       </tbody>
     </table>

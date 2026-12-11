@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { addDays, todayLocal } from '../domain/dates';
 import { aggregate, type Agg } from '../domain/stats';
 import type { ShotEntry } from '../domain/types';
+import { pickBackIndex, pickResumeIndex, type LeafState } from '../domain/resume';
 import { orderTree, type Activity, type DrillEntry, type Workout } from '../domain/workouts';
 import { workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
@@ -13,7 +14,10 @@ export interface WorkoutProgress {
   topLevel: DrillEntry[];
   doneTop: number;
   started: boolean;
-  next: { entry: DrillEntry; index: number } | null; // next not-done drill (or sub-drill) to log
+  /** The drill (or sub-drill) Resume opens: see domain/resume.ts. `index` = its top-level drill number (1-based). */
+  next: { entry: DrillEntry; index: number } | null;
+  /** The drill you were part-way through, when Resume points at a later one (shown as "Back to …"). */
+  back: { entry: DrillEntry; index: number } | null;
   agg: Agg;
 }
 
@@ -23,19 +27,27 @@ export function isDone(e: DrillEntry, all: DrillEntry[]): boolean {
   return kids.length ? kids.every((k) => isDone(k, all)) : e.completed;
 }
 
+/** Live drills you actually log or tick (no sub-drills of their own), in workout order. */
+export function liveLeaves(rawEntries: DrillEntry[]): DrillEntry[] {
+  const live = rawEntries.filter((e) => !e.deletedAt);
+  return orderTree(live, (e) => e.id, (e) => e.parentId).map((x) => x.item).filter((e) => !live.some((k) => k.parentId === e.id));
+}
+
 export function progressOf(activity: Activity, workout: Workout, rawEntries: DrillEntry[], shots: ShotEntry[]): WorkoutProgress {
   const live = rawEntries.filter((e) => !e.deletedAt);
   const tree = orderTree(live, (e) => e.id, (e) => e.parentId).map((x) => x.item);
   const topLevel = tree.filter((e) => !e.parentId);
   const doneTop = topLevel.filter((e) => isDone(e, live)).length;
   const leaves = tree.filter((e) => !live.some((k) => k.parentId === e.id));
-  const nextLeaf = leaves.find((e) => !e.completed) ?? null;
-  const parentIdx = nextLeaf ? topLevel.findIndex((t) => t.id === (nextLeaf.parentId ?? nextLeaf.id)) : -1;
   const mine = shots.filter((s) => s.workoutId === workout.id && !s.deletedAt);
+  const states: LeafState[] = leaves.map((l) => ({ id: l.id, completed: l.completed, shotRows: mine.filter((s) => s.drillEntryId === l.id && s.attempts > 0).length }));
+  const at = (i: number) => (i < 0 ? null : { entry: leaves[i]!, index: topLevel.findIndex((t) => t.id === (leaves[i]!.parentId ?? leaves[i]!.id)) + 1 });
+  const nextIdx = pickResumeIndex(states);
   return {
     activity, workout, entries: tree, topLevel, doneTop,
     started: mine.length > 0 || live.some((e) => e.completed),
-    next: nextLeaf ? { entry: nextLeaf, index: parentIdx + 1 } : null,
+    next: at(nextIdx),
+    back: at(pickBackIndex(states, nextIdx)),
     agg: aggregate(mine),
   };
 }
@@ -66,9 +78,11 @@ export function pickHero(list: WorkoutProgress[]): WorkoutProgress | null {
 }
 
 /** Where "Resume / Start" should go: the tracker for a shooting drill, else Schedule. */
-export function resumeRoute(w: WorkoutProgress): string {
-  const e = w.next?.entry;
+export function routeForEntry(e: DrillEntry | null | undefined): string {
   return e && e.defaultCategory ? `/track/${e.id}` : `/schedule`;
+}
+export function resumeRoute(w: WorkoutProgress): string {
+  return routeForEntry(w.next?.entry);
 }
 
 export function useNextActivity(): Activity | null | undefined {

@@ -9,10 +9,12 @@ import { validateCounts } from '../domain/validation';
 import { friendlyMessage } from '../db/errors';
 import { type ShotKey } from '../db/repo/shots';
 import { updateSettings } from '../db/repo/settings';
-import { autoCheckDrill, setDrillEntrySetSize, workoutTables } from '../db/repo/workouts';
+import { pickAfterIndex } from '../domain/resume';
+import { setDrillCompleted, setDrillEntrySetSize, workoutTables } from '../db/repo/workouts';
 import { createTapQueue } from '../db/tapQueue';
 import { useDb } from './context';
-import { ListChecks, MapPin, Minus, Plus, Share2, Undo2, ChevronRight } from './icons';
+import { liveLeaves, routeForEntry } from './homeData';
+import { Check, ListChecks, MapPin, Minus, Plus, Share2, Undo2, ChevronRight } from './icons';
 import { SetSizePicker, Sheet, Toast } from './kit';
 import { typesFor } from './LogScreen';
 import { buzz, useSettings } from './settingsHooks';
@@ -26,7 +28,7 @@ const PX = 3.5; // court units (2/ft) -> PIXEL viewBox px (7/ft)
  * Quick session: drillEntryId undefined (rows with no workout/drill on the chosen date).
  * Drill mode: rows keyed to that drill entry of a scheduled workout.
  */
-export function TrackerScreen(props: { drillEntryId?: string; date: string; setDate: (d: string) => void; onShareWorkout?: (workoutId: string) => void }) {
+export function TrackerScreen(props: { drillEntryId?: string; date: string; setDate: (d: string) => void; go?: (route: string, replace?: boolean) => void; onShareWorkout?: (workoutId: string) => void }) {
   const db = useDb();
   const settings = useSettings();
   const queue = useMemo(() => createTapQueue(db), [db]);
@@ -36,6 +38,14 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
   const drill = useLiveQuery(() => (props.drillEntryId ? tb.entries.get(props.drillEntryId) : undefined), [props.drillEntryId]) as DrillEntry | undefined;
   const workout = useLiveQuery(() => (drill ? tb.workouts.get(drill.workoutId) : undefined), [drill?.workoutId]) as Workout | undefined;
   const drillMode = !!props.drillEntryId;
+  // Other drills of this workout: where "Done with this drill" will take you.
+  const siblings = useLiveQuery(() => (drill ? tb.entries.where('workoutId').equals(drill.workoutId).toArray() : []), [drill?.workoutId], [] as DrillEntry[]);
+  const nextDrill = useMemo(() => {
+    if (!drill) return null;
+    const leaves = liveLeaves(siblings);
+    const i = pickAfterIndex(leaves.map((l) => ({ id: l.id, completed: l.completed, shotRows: 0 })), drill.id);
+    return i < 0 ? null : leaves[i]!;
+  }, [siblings, drill]);
   const date = drillMode ? (workout?.date ?? props.date) : props.date;
 
   const [quickCat, setQuickCat] = useState<ShotCategory>('three');
@@ -120,7 +130,6 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
     const taps = setTaps + 1;
     setSetTaps(taps);
     const p = queue.tap(keyFor(sel.location.id), { kind }, `${kind === 'make' ? 'Make' : 'Miss'} · ${name}`);
-    if (drillMode && props.drillEntryId) void p.then(() => autoCheckDrill(db, props.drillEntryId!)).catch(() => undefined);
     p.catch((e) => setErr(friendlyMessage(e)));
     if (taps >= setSize && settings.setSizeByCategory) {
       await queue.idle();
@@ -140,11 +149,29 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
         showToast(`${sel.location.name} cleared (no data)`);
       } else {
         await queue.tap(keyFor(sel.location.id), { kind: 'set', makes, attempts: setSize }, `Set · ${sel.location.name}`);
-        if (drillMode && props.drillEntryId) await autoCheckDrill(db, props.drillEntryId);
         showToast(`${sel.location.name} ${makes}/${setSize} saved`);
       }
       nextSpot(sel.location.id);
     } catch (e) { setErr(friendlyMessage(e)); }
+  }
+  /** Tick this drill and open the next one that is not done (or go back to Home when none is left). Replaces the history entry so Back doesn't walk through every drill. */
+  async function doneNext() {
+    if (!drill || !props.drillEntryId) return;
+    setErr(null);
+    try {
+      await queue.idle(); // any shots / table edits still being written
+      await setDrillCompleted(db, drill.id, true);
+      const leaves = liveLeaves(await tb.entries.where('workoutId').equals(drill.workoutId).toArray());
+      const i = pickAfterIndex(leaves.map((l) => ({ id: l.id, completed: l.completed, shotRows: 0 })), drill.id);
+      if (!props.go) return;
+      if (i < 0) props.go('/', true);
+      else props.go(routeForEntry(leaves[i]), true);
+    } catch (e) { setErr(friendlyMessage(e)); }
+  }
+  async function untick() {
+    if (!drill) return;
+    setErr(null);
+    try { await setDrillCompleted(db, drill.id, false); showToast(`${drill.name} unticked`); } catch (e) { setErr(friendlyMessage(e)); }
   }
   async function undo() {
     setErr(null);
@@ -250,6 +277,14 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
           <button type="button" className="accent-text" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={20} aria-hidden="true" /> + Set of {setSize}</button>
           <button type="button" onClick={() => nextSpot()} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={20} aria-hidden="true" /></button>
         </div>
+        {drillMode && drill && (
+          <div className={`qb-row4 ${drill.completed ? 'has-untick' : ''}`}>
+            <button type="button" className="done-next" onClick={() => void doneNext()} data-testid="drill-done-next">
+              <Check size={22} aria-hidden="true" /> <span>{nextDrill ? <>Done with this drill → <b>{nextDrill.name}</b></> : 'Done with this drill · finish'}</span>
+            </button>
+            {drill.completed && <button type="button" className="ghost" onClick={() => void untick()} data-testid="drill-untick">Untick</button>}
+          </div>
+        )}
       </div>
 
       {sheet && sel && (

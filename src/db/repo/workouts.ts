@@ -201,12 +201,7 @@ export function setDrillEntrySetSize(db: BhqDb, entryId: string, setSize: number
   }));
 }
 
-/** Logging shots for a drill ticks it (can be unticked without deleting numbers). */
-export async function autoCheckDrill(db: BhqDb, entryId: string, tracker = saveTracker): Promise<void> {
-  const cur = await t(db).entries.get(entryId);
-  if (cur && !cur.completed) await setDrillCompleted(db, entryId, true, tracker);
-}
-
+/* Logging shots no longer ticks a drill by itself (11 Dec): one tap is not a finished drill. Ticking is explicit: the checkbox, or "Done with this drill" in the tracker. */
 
 // ---------- Editing scheduled / past workout instances ----------
 export type DrillEntryPatch = Partial<Pick<DrillEntry, 'name' | 'notes' | 'defaultCategory' | 'targetAttempts' | 'statFields' | 'sortOrder'>> & {

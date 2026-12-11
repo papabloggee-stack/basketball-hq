@@ -9,7 +9,7 @@ import { updateSettings } from '../db/repo/settings';
 import { setActivityStatus, workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
 import { CalendarDays, Check, Flag, Moon, Play, Target, TriangleAlert } from './icons';
-import { pickHero, resumeRoute, useNextActivity, useTodayWorkouts } from './homeData';
+import { pickHero, resumeRoute, routeForEntry, useNextActivity, useTodayWorkouts } from './homeData';
 import { useSettings } from './settingsHooks';
 import { Glyph } from './perf';
 
@@ -81,6 +81,7 @@ function Hero(props: { go: (r: string) => void }) {
         <p className="meta">Next: {hero.next!.entry.parentId ? `${hero.entries.find((e) => e.id === hero.next!.entry.parentId)?.name} → ` : ''}{hero.next!.entry.name}</p>
         <div className="progress-row"><div className="progress"><i style={{ width: `${pctDone * 100}%` }} /></div><span className="meta">{hero.doneTop} of {hero.topLevel.length} drills</span></div>
         <button type="button" className="btn primary xl" onClick={() => props.go(resumeRoute(hero))} data-testid="hero-resume"><Play size={24} aria-hidden="true" /> {hero.started ? 'Resume logging' : 'Start workout'}</button>
+        {hero.back && <button type="button" className="btn ghost wide" onClick={() => props.go(routeForEntry(hero.back!.entry))} data-testid="hero-back">Back to {hero.back.entry.name}</button>}
       </div>
     );
   }

@@ -89,7 +89,7 @@ test.describe('Gate A — persistence & correctness (Android Chromium emulation)
   test('data survives closing and reopening the browser (persistent profile)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'bhq-profile-'));
     const { defaultBrowserType: _d, ...pixel } = devices['Pixel 7'];
-    const opts = { ...pixel, baseURL: 'http://localhost:4173' };
+    const opts = { ...pixel, baseURL: `http://localhost:${process.env.BHQ_PORT ?? '4173'}` };
     try {
       let ctx = await chromium.launchPersistentContext(dir, opts);
       let page = ctx.pages()[0] ?? (await ctx.newPage());

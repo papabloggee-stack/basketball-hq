@@ -44,7 +44,7 @@ test.describe('Gate A — backup & restore', () => {
     // Wipe: clear ALL IndexedDB data for the origin while no app page is open
     await page.goto('about:blank');
     const cdp = await context.newCDPSession(page);
-    await cdp.send('Storage.clearDataForOrigin', { origin: 'http://localhost:4173', storageTypes: 'indexeddb' });
+    await cdp.send('Storage.clearDataForOrigin', { origin: `http://localhost:${process.env.BHQ_PORT ?? '4173'}`, storageTypes: 'indexeddb' });
     await openApp(page, '/log');
     await page.getByTestId('log-date').fill('2026-12-08');
     await expect(page.getByTestId('entries-empty')).toBeVisible(); // really empty
@@ -65,7 +65,7 @@ test.describe('Gate A — backup & restore', () => {
     const p1 = info.outputPath('backup.json');
     const b1 = await exportJson(page, p1);
 
-    const ctx2 = await browser.newContext({ ...test.info().project.use, baseURL: 'http://localhost:4173' });
+    const ctx2 = await browser.newContext({ ...test.info().project.use, baseURL: `http://localhost:${process.env.BHQ_PORT ?? '4173'}` });
     const page2 = await ctx2.newPage();
     await openApp(page2, '/more/data');
 

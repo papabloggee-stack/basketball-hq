@@ -1,11 +1,11 @@
 # Basketball HQ 2.0 — Testing
 
-Last full run: **11 Dec 2026, ~09:45 (Moscow time, UTC+3), after the table-edit / Saving-pill fix**, on FORGE's build box. Commands and actual results:
+Last full run: **11 Dec 2026, after the Resume-drill and "Unknown spot" fixes (see the section below)**, on FORGE's build box. Commands and actual results:
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit (Vitest + fake IndexedDB) | `npx vitest run` | **79 passed, 0 failed** (10 files) |
-| End-to-end (Playwright, Chromium, Pixel 7 emulation) | `npm run build:e2e && npx playwright test` | **25 passed, 0 failed** |
+| Unit (Vitest + fake IndexedDB) | `npx vitest run` | **113 passed, 0 failed** (13 files) |
+| End-to-end (Playwright, Chromium, Pixel 7 emulation) | `npm run build:e2e && npx playwright test` | **31 passed, 0 failed** |
 
 ## What the end-to-end tests cover
 - **Gate A persistence:** data survives reload and closing/reopening the browser; "no data" shown as "—", never 0%; invalid input (makes > attempts, non-numbers) rejected and nothing saved; stats worked example correct; works offline; delete → Undo survives reload.
@@ -23,7 +23,14 @@ Last full run: **11 Dec 2026, ~09:45 (Moscow time, UTC+3), after the table-edit 
 - `tests/unit/tableEdit.test.ts` (9 tests): absolute `replace` / `editRow` ops, a rejected edit does not wedge the queue, a hung write times out and the queue continues, save-pill watchdog (error instead of "Saving…", recovers to Saved), a throwing listener cannot break saving, backup after edits.
 - Not reproduced in any simulation: the stuck "Saving…" itself. It is covered defensively (watchdog + queue timeout). The "Still opening…" blocked-open screen is not covered by an automated test.
 
+## Resume-drill + "Unknown spot" fixes (11 Dec, second round)
+- `tests/unit/resume.test.ts` (13 tests): which drill Resume opens (his exact state: 3PT has shots but isn't ticked, Free throws untouched -> Free throws; end-of-list; skipped drill; all done), which drill "Done with this drill" opens, and Home progress (`progressOf`) for his real workout (3PT 51/108 -> "drill 2 of 2, Next: Free throws", "Back to 3 point shots" shortcut; ticking and unticking).
+- `tests/unit/statsBySpot.test.tsx` (4 tests, jsdom): his 8 by-spot numbers entered as data; with the spot names arriving late the table shows 8 rows, no "Unknown"; totals single-counted (3PT 183/358, Finishing 274/300, volume 658, 457 made); a row pointing at a spot that does not exist shows once as "Unknown spot" (never hidden); the Court screen agrees (183/358).
+- `tests/e2e/resume-and-stats.spec.ts` (4 tests, 390x844): Resume + Home text agree; "Done with this drill → next" (button >= 48 px, ticks, opens the next drill, last drill goes Home; checkbox still unticks); logging shots does not tick a drill; Stats by spot with the spot names delayed 400 ms (an IndexedDB `getAll` shim): 8 rows, no "Unknown", totals right. All 4 FAIL on the previous build (fd72811) and pass now (checked by building fd72811 and running the same file).
+- Root cause of "Unknown": a display bug, not bad data. See PROGRESS-REPORT.md.
+
 ## Test-harness notes
+- `BHQ_PORT=<n>` moves the test web server off 4173 if something else already uses it (another agent was running tests on 4173 at the same time).
 - `npx playwright test` serves the existing `dist/` build. Run `npm run build:e2e` first, or you are testing a stale build (this happened once during this round).
 - A sheet that closes by itself calls `history.back()`; that popstate is now swallowed so it can't close a sheet opened in its place (found by the builder ⋯ menu → Add sub-drill test).
 
