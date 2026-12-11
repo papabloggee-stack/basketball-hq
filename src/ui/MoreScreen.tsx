@@ -3,11 +3,11 @@ import { CATEGORY_LABEL, HOME_WIDGET_LABEL, SHOT_CATEGORIES, normalizeWidgets, t
 import { friendlyMessage } from '../db/errors';
 import { updateSettings } from '../db/repo/settings';
 import { useDb, useSaveState } from './context';
-import { ChevronDown, ChevronRight, ChevronUp, Copy, Download, HardDrive, LayoutDashboard, Moon, Pencil, Settings, Target, Trophy } from './icons';
+import { ChevronDown, ChevronRight, ChevronUp, Share2, Copy, Download, HardDrive, LayoutDashboard, Moon, Pencil, Settings, Target, Trophy } from './icons';
 import { SetSizePicker, Sheet } from './kit';
 import { getCourtMode, setCourtMode, useSettings } from './settingsHooks';
 
-export function MoreScreen(props: { go: (r: string) => void }) {
+export function MoreScreen(props: { go: (r: string) => void; onShare: () => void }) {
   const s = useSettings();
   const save = useSaveState();
   const days = s.lastBackupAt ? Math.floor((Date.now() - Date.parse(s.lastBackupAt)) / 86400000) : null;
@@ -29,6 +29,11 @@ export function MoreScreen(props: { go: (r: string) => void }) {
         <Row icon={<Copy size={20} />} label="Workouts & templates" to="/train/workouts" testId="more-workouts" />
         <Row icon={<Pencil size={20} />} label="Manual entry & corrections" sub="Add or fix shots for any date" to="/log" testId="more-log" />
         <Row icon={<HardDrive size={20} />} label="Data & backup" sub="Backup file, JSON, stats CSV, restore" to="/more/data" testId="more-data" />
+        <li><button type="button" className="list-row nav" onClick={props.onShare} data-testid="more-share-apex">
+          <span className="icon-tile sm"><Share2 size={20} /></span>
+          <span className="grow"><b>Share with APEX</b><small className="meta">Summary of a period as text you can send or copy</small></span>
+          <ChevronRight size={20} aria-hidden="true" />
+        </button></li>
         <Row icon={<Settings size={20} />} label="Settings" sub="Vibration, court mode, set sizes, widgets" to="/more/settings" testId="more-settings" />
         <Row icon={<Trophy size={20} />} label="Game journal" soon />
         <Row icon={<Moon size={20} />} label="Recovery" soon />

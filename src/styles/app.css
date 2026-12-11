@@ -456,3 +456,20 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .menu-list li + li { border-top: 1px solid var(--color-border-subtle); }
 .menu-list .list-row { padding-inline: var(--space-3); }
 .stepper.wide2 .timebox, .stepper.wide2 .stepval { display: flex; align-items: center; justify-content: center; min-height: 56px; }
+
+/* Share with APEX sheet */
+.share-privacy { margin: 0 0 var(--space-2); }
+.share-presets button { font-size: var(--type-caption-size); padding: 0 2px; }
+.share-dates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.share-dates .field { margin: var(--space-1) 0; }
+.share-h { margin: var(--space-3) 0 var(--space-2); font-size: var(--type-body-size); }
+.share-preview { display: block; width: 100%; box-sizing: border-box; max-height: 38dvh; overflow: auto; margin: 0; padding: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.45; color: var(--color-text-primary); background: var(--color-bg-surface); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); resize: vertical; }
+.share-csv { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-hit-min); margin: var(--space-3) 0 var(--space-1); cursor: pointer; }
+.share-csv input { width: 24px; height: 24px; accent-color: var(--color-accent); flex: none; }
+.share-csv small { display: block; }
+.share-actions { display: flex; gap: var(--space-3); margin-top: var(--space-3); padding-bottom: 0; }
+.share-actions > .btn { flex: 1 1 0; min-height: var(--size-hit-log, 56px); }
+.share-status { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0; color: var(--color-text-primary); font-size: var(--type-body-sm-size); }
+.share-entry { margin: var(--space-3) 0; }
+.stats-head { padding-bottom: 0; }
+.stats-head + .screen { padding-top: 0; }

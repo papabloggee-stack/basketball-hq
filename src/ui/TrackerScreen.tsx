@@ -12,7 +12,7 @@ import { updateSettings } from '../db/repo/settings';
 import { autoCheckDrill, setDrillEntrySetSize, workoutTables } from '../db/repo/workouts';
 import { createTapQueue } from '../db/tapQueue';
 import { useDb } from './context';
-import { ListChecks, MapPin, Minus, Plus, Undo2, ChevronRight } from './icons';
+import { ListChecks, MapPin, Minus, Plus, Share2, Undo2, ChevronRight } from './icons';
 import { SetSizePicker, Sheet, Toast } from './kit';
 import { typesFor } from './LogScreen';
 import { buzz, useSettings } from './settingsHooks';
@@ -26,7 +26,7 @@ const PX = 3.5; // court units (2/ft) -> PIXEL viewBox px (7/ft)
  * Quick session: drillEntryId undefined (rows with no workout/drill on the chosen date).
  * Drill mode: rows keyed to that drill entry of a scheduled workout.
  */
-export function TrackerScreen(props: { drillEntryId?: string; date: string; setDate: (d: string) => void }) {
+export function TrackerScreen(props: { drillEntryId?: string; date: string; setDate: (d: string) => void; onShareWorkout?: (workoutId: string) => void }) {
   const db = useDb();
   const settings = useSettings();
   const queue = useMemo(() => createTapQueue(db), [db]);
@@ -227,6 +227,10 @@ export function TrackerScreen(props: { drillEntryId?: string; date: string; setD
           </tbody>
         </table>
       </div>
+
+      {drillMode && workout && workout.status === 'completed' && props.onShareWorkout && (
+        <button type="button" className="btn secondary wide share-entry" onClick={() => props.onShareWorkout!(workout.id)} data-testid="share-apex-workout"><Share2 size={20} aria-hidden="true" /> Share this workout with APEX</button>
+      )}
 
       {err && <div className="banner danger" role="alert" data-testid="tracker-error">{err}{queue.failedCount > 0 && <button type="button" className="ghost" onClick={() => queue.retryFailed()}>Retry</button>}</div>}
 

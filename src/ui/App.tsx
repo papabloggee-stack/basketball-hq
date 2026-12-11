@@ -8,12 +8,14 @@ import { CourtScreen } from './CourtScreen';
 import { DataScreen } from './DataScreen';
 import { ErrorBoundary } from './ErrorBoundary';
 import { HomeScreen } from './HomeScreen';
+import { Share2 } from './icons';
 import { ArrowLeft, CalendarDays, ChartColumn, Dumbbell, Ellipsis, House, Plus } from './icons';
 import { LogScreen } from './LogScreen';
 import { LogSheet } from './LogSheet';
 import { MoreScreen, SettingsScreen } from './MoreScreen';
 import { SaveErrorBanner, SaveStatus } from './SaveStatus';
 import { ScheduleScreen } from './ScheduleScreen';
+import { ShareSheet } from './ShareSheet';
 import { StatsScreen } from './StatsScreen';
 import { TrackerScreen } from './TrackerScreen';
 import { TrainScreen } from './TrainScreen';
@@ -54,6 +56,7 @@ export function App({ db }: { db: BhqDb }) {
   const [preset, setPreset] = useState<{ category: ShotCategory; locationId: string } | null>(null);
   const [dbGone, setDbGone] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [share, setShare] = useState<{ workoutId?: string } | null>(null);
   const upd = useAppUpdate();
   useEffect(() => { setCourtMode(getCourtMode()); }, []);
 
@@ -75,7 +78,7 @@ export function App({ db }: { db: BhqDb }) {
 
   if (p[0] === 'track') {
     title = p[1] ? 'Workout' : 'Quick shot set'; back = () => history.length > 1 ? history.back() : nav('/train');
-    screen = <TrackerScreen drillEntryId={p[1]} date={date} setDate={setDate} />;
+    screen = <TrackerScreen drillEntryId={p[1]} date={date} setDate={setDate} onShareWorkout={(workoutId) => setShare({ workoutId })} />;
   } else if (p[0] === 'log') {
     title = 'Log & correct'; back = () => nav('/more');
     screen = <LogScreen date={date} setDate={setDate} preset={preset} />;
@@ -89,12 +92,12 @@ export function App({ db }: { db: BhqDb }) {
   } else if (route.tab === 'stats') {
     title = 'Stats';
     screen = p[1] === 'summary'
-      ? <StatsTabs go={nav} active="summary"><StatsScreen date={date} setDate={setDate} /></StatsTabs>
-      : <StatsTabs go={nav} active="shooting"><CourtScreen date={date} setDate={setDate} onLogSpot={(category, locationId) => { setPreset({ category, locationId }); nav('/log'); }} /></StatsTabs>;
+      ? <StatsTabs go={nav} active="summary" onShare={() => setShare({})}><StatsScreen date={date} setDate={setDate} /></StatsTabs>
+      : <StatsTabs go={nav} active="shooting" onShare={() => setShare({})}><CourtScreen date={date} setDate={setDate} onLogSpot={(category, locationId) => { setPreset({ category, locationId }); nav('/log'); }} /></StatsTabs>;
   } else if (route.tab === 'more') {
     if (p[1] === 'data') { title = 'Data & backup'; back = () => nav('/more'); screen = <DataScreen checkForUpdate={upd.checkForUpdate} />; }
     else if (p[1] === 'settings') { title = 'Settings'; back = () => nav('/more'); screen = <SettingsScreen go={nav} />; }
-    else { title = 'More'; screen = <MoreScreen go={nav} />; }
+    else { title = 'More'; screen = <MoreScreen go={nav} onShare={() => setShare({})} />; }
   }
 
   return (
@@ -130,20 +133,22 @@ export function App({ db }: { db: BhqDb }) {
             ))}
           </nav>
         )}
+        {share && <ShareSheet workoutId={share.workoutId} onClose={() => setShare(null)} />}
         {logOpen && <LogSheet onClose={() => setLogOpen(false)} go={(r) => { setLogOpen(false); nav(r); }} />}
       </div>
     </DbContext.Provider>
   );
 }
 
-function StatsTabs(props: { go: (r: string) => void; active: 'shooting' | 'summary'; children: ReactNode }) {
+function StatsTabs(props: { go: (r: string) => void; active: 'shooting' | 'summary'; onShare: () => void; children: ReactNode }) {
   return (
     <>
-      <div className="screen">
+      <div className="screen stats-head">
         <div className="seg" role="tablist" aria-label="Stats views">
           <button type="button" role="tab" aria-selected={props.active === 'shooting'} className={props.active === 'shooting' ? 'on' : ''} onClick={() => props.go('/stats')} data-testid="stats-shooting">Shooting</button>
           <button type="button" role="tab" aria-selected={props.active === 'summary'} className={props.active === 'summary' ? 'on' : ''} onClick={() => props.go('/stats/summary')} data-testid="stats-summary">Summary</button>
         </div>
+        <button type="button" className="btn secondary wide share-entry" onClick={props.onShare} data-testid="share-apex-stats"><Share2 size={20} aria-hidden="true" /> Share with APEX</button>
       </div>
       {props.children}
     </>
