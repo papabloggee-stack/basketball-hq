@@ -22,7 +22,7 @@ async function ramansWorkout(page: Page) {
     await waitSaved(page);
   }
   await page.getByTestId('builder-save').click();
-  await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(iso(new Date()));
   await page.getByTestId('sched-save').click();
   await waitSaved(page);

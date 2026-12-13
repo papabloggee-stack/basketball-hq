@@ -15,7 +15,7 @@ import {
 import { useDb } from './context';
 import { Confirm, EmptyState, Sheet, Toast } from './kit';
 import { NodeSheet } from './WorkoutBuilder';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, TriangleAlert } from './icons';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Minus, Pencil, Plus, Target, Trash2, TriangleAlert } from './icons';
 import { AddToScheduleSheet } from './AddToSchedule';
 import { Glyph } from './perf';
 import { spotState } from '../domain/court';
@@ -210,6 +210,7 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
   const [editId, setEditId] = useState<string | null>(null);
   const [delId, setDelId] = useState<string | null>(null);
   const [shotsFor, setShotsFor] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); } catch (e) { setErr(friendlyMessage(e)); } };
@@ -242,6 +243,9 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
                   </small>
                   {e.notes && <small className="note-preview">{e.notes}</small>}
                 </button>
+                {kind !== 'lift' && e.defaultCategory && <button type="button" className="btn primary sm compact-track compact-only" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track-inline">Track</button>}
+                {kind === 'lift' && <button type="button" className="btn primary sm compact-track compact-only" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track-lift-inline">Sets</button>}
+                <button type="button" className="icon-btn row-menu compact-only" aria-label={`More actions for ${e.name}`} onClick={() => setRowMenu(e.id)} data-testid="inst-menu"><Ellipsis size={22} aria-hidden="true" /></button>
                 {kind === 'lift' && (doneSets.length
                   ? <span className="res lift-res" data-testid="inst-lift-res"><b className="num">{doneSets.length} set{doneSets.length === 1 ? '' : 's'}</b><small className="num">{setsText(doneSets)}</small></span>
                   : <button type="button" className="btn outline sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-log"><Plus size={18} aria-hidden="true" /> Log</button>)}
@@ -249,7 +253,7 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
                   onLog={e.defaultCategory ? () => props.go(`/track/${e.id}`) : undefined} />
               </div>
               {(e.statFields?.length ?? 0) > 0 && <StatInputs entry={e} />}
-              <div className="row-actions">
+              <div className="row-actions desk-only">
                 {e.defaultCategory && <button type="button" className="btn primary sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track">Track shots</button>}
                 {kind === 'lift' && <button type="button" className="btn primary sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track-lift">Log sets</button>}
                 {mine.length > 0 && <button type="button" className="ghost sm" onClick={() => setShotsFor(e.id)} data-testid="inst-shots">Edit shots</button>}
@@ -263,6 +267,27 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
         })}
       </ol>
       <button type="button" className="secondary" onClick={() => run(async () => { const n = await addDrillEntry(db, props.workoutId, { name: 'New drill', category: null }); setEditId(n.id); })} data-testid="inst-add">+ Add drill to this day</button>
+      {rowMenu && (() => {
+        const e = live.find((x) => x.id === rowMenu);
+        if (!e) return null;
+        const sib = live.filter((x) => x.parentId === e.parentId).sort((x, y) => x.sortOrder - y.sortOrder);
+        const i = sib.findIndex((x) => x.id === e.id);
+        const close = () => setRowMenu(null);
+        return (
+          <Sheet title={e.name} onClose={close} testId="inst-menu-sheet">
+            <ul className="plain menu-list">
+              {e.defaultCategory && <li><button type="button" className="list-row nav" onClick={() => { close(); props.go(`/track/${e.id}`); }} data-testid="inst-track"><Target size={20} /> <span className="grow"><b>Track shots</b></span></button></li>}
+              {kindOf(e) === 'lift' && <li><button type="button" className="list-row nav" onClick={() => { close(); props.go(`/track/${e.id}`); }} data-testid="inst-track-lift"><Plus size={20} /> <span className="grow"><b>Log sets</b></span></button></li>}
+              {shots.some((x) => x.drillEntryId === e.id) && <li><button type="button" className="list-row nav" onClick={() => { close(); setShotsFor(e.id); }} data-testid="inst-shots"><Pencil size={20} /> <span className="grow"><b>Edit shots</b></span></button></li>}
+              <li><button type="button" className="list-row nav" onClick={() => { close(); setEditId(e.id); }}><Pencil size={20} /> <span className="grow"><b>Edit drill</b></span></button></li>
+              <li><button type="button" className="list-row nav" disabled={i === 0} onClick={() => { close(); void run(() => moveDrillEntry(db, e.id, -1)); }} data-testid="inst-up"><ArrowUp size={20} /> <span className="grow"><b>Move up</b></span></button></li>
+              <li><button type="button" className="list-row nav" disabled={i === sib.length - 1} onClick={() => { close(); void run(() => moveDrillEntry(db, e.id, 1)); }} data-testid="inst-down"><ArrowDown size={20} /> <span className="grow"><b>Move down</b></span></button></li>
+              {!e.parentId && <li><button type="button" className="list-row nav" onClick={() => { close(); void run(() => addDrillEntry(db, props.workoutId, { name: 'New sub-drill', parentId: e.id, category: e.defaultCategory, setSize: e.targetAttempts })); }} data-testid="inst-add-sub"><Plus size={20} /> <span className="grow"><b>Add sub-drill</b></span></button></li>}
+              <li><button type="button" className="list-row nav danger-text" onClick={() => { close(); setDelId(e.id); }} data-testid="inst-del"><Trash2 size={20} /> <span className="grow"><b>Delete</b></span><small className="meta">This day only · undo right after</small></button></li>
+            </ul>
+          </Sheet>
+        );
+      })()}
       {editing && (
         <NodeSheet title="Edit drill (this day only)" node={{ name: editing.name, category: editing.defaultCategory, setSize: editing.targetAttempts, statFields: editing.statFields, notes: editing.notes, kind: editing.kind, group: editing.group, lift: editing.lift, targetMinutes: editing.targetMinutes }}
           onClose={() => setEditId(null)}

@@ -1,0 +1,327 @@
+/* Basketball HQ 2.0 — PIXEL compact-ui-spec v1.2 (13 Dec 2026). Phones only (< 640 px); tablet/desktop keep current sizes.
+   Loaded after tokens.css and app.css. Layout only: no data or schema changes. */
+
+/* §2 compact tokens */
+@media (max-width: 639px) {
+  :root {
+    --type-display-xl-size: 2.75rem;  --type-display-xl-line: 2.75rem;
+    --type-display-l-size:  2rem;     --type-display-l-line:  2rem;
+    --type-display-m-size:  1.625rem; --type-display-m-line:  1.75rem;
+    --type-h1-size:         1.375rem; --type-h1-line:         1.625rem;
+    --type-h2-size:         1.125rem; --type-h2-line:         1.375rem;
+    --type-h3-size:         1rem;     --type-h3-line:         1.25rem;
+    --type-body-l-size:     1rem;     --type-body-l-line:     1.375rem;
+    --type-body-size:       0.9375rem; --type-body-line:      1.25rem;
+    --type-body-sm-size:    0.8125rem; --type-body-sm-line:   1.125rem;
+    --type-label-size:      0.8125rem; --type-label-line:     1rem;
+    --type-caption-size:    0.75rem;  --type-caption-line:    0.875rem;
+    --type-overline-size:   0.75rem;  --type-overline-line:   0.875rem;
+    --type-button-size:     0.875rem; --type-button-line:     1.125rem;
+    --type-stat-input-size: 1.75rem;  --type-stat-input-line: 1.875rem;
+    --font-size-lg: 1rem; --font-size-xl: 1.125rem; --font-size-2xl: 1.375rem;
+    --font-size-3xl: 2rem; --font-size-4xl: 2.75rem;
+    --space-3: 0.625rem;
+    --space-4: 0.75rem;
+    --space-5: 1rem;
+    --space-6: 1rem;
+    --space-7: 1.5rem;
+    --space-8: 2rem;
+    --radius-md: 12px;
+    --radius-lg: 14px;
+    --radius-xl: 20px;
+    --size-header-h: 48px;
+    --size-bottom-nav-h: 56px;
+    --size-page-margin-mobile: 12px;
+    --size-gutter: 8px;
+    --size-icon-lg: 22px;
+  }
+}
+
+/* Elements that exist only for the compact phone layout (⋯ menus, meta lines, header icons) */
+.compact-only { display: none !important; }
+
+@media (max-width: 639px) {
+  .compact-only { display: revert !important; }
+  button.compact-only, .compact-only.icon-btn { display: inline-flex !important; }
+  .desk-only { display: none !important; }
+
+  /* Inputs stay 16 px so Android does not zoom on focus */
+  input, select, textarea { font-size: 16px; }
+
+  /* §2 hard-coded sizes */
+  .tile b { font-size: 22px; line-height: 24px; }
+  .stepper button { width: 40px; height: 44px; min-height: 44px; font-size: 24px; }
+  .stepper input { min-height: 44px; font-size: 22px; width: 64px; }
+  .list-row { min-height: 52px; padding: var(--space-2) var(--space-3); }
+  .icon-tile { width: 36px; height: 36px; }
+  .icon-tile svg { width: 20px; height: 20px; }
+  .switch-row { min-height: 52px; }
+
+  /* §6 tab bar safe area: drop the 16 px floor on the tab bar only */
+  .tabbar {
+    --tabbar-inset: max(env(safe-area-inset-bottom, 0px), 4px);
+    height: calc(var(--size-bottom-nav-h) + var(--tabbar-inset));
+    padding-bottom: var(--tabbar-inset);
+  }
+  .shell { padding-bottom: calc(var(--size-bottom-nav-h) + max(env(safe-area-inset-bottom, 0px), 4px) + var(--space-4)); }
+  .toast { min-height: 44px; bottom: calc(var(--size-bottom-nav-h) + max(env(safe-area-inset-bottom, 0px), 4px) + var(--space-3)); }
+  /* Screens without a tab bar keep the 16 px floor */
+  .quickbar, .savebar { padding-bottom: max(var(--safe-bottom-min), env(safe-area-inset-bottom, 0px)); }
+  .sheet { padding: var(--space-1) var(--space-3) calc(max(var(--safe-bottom-min), env(safe-area-inset-bottom, 0px)) + var(--space-3)); }
+  .shell.full { padding-bottom: calc(max(var(--safe-bottom-min), env(safe-area-inset-bottom, 0px)) + var(--space-6)); }
+  .grab { margin: 4px auto 4px; }
+
+  /* §5 header 48, tab bar 56, save dot */
+  .topbar { gap: var(--space-1); }
+  .tabbar button { min-height: 0; gap: 2px; font-size: 11px; }
+  .tabbar svg { width: var(--size-icon-lg); height: var(--size-icon-lg); }
+  .tabbar button.on::before { height: 2px; }
+  .save-pill { width: 36px; min-width: 36px; height: 36px; padding: 0; justify-content: center; background: transparent; }
+  .save-pill .save-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .save-pill .dot { width: 10px; height: 10px; }
+  .log-pill { height: 48px; min-height: 48px !important; font-size: 14px; }
+  .log-pill::before { top: 6px; bottom: 6px; }
+  .head-icon { width: 44px; min-width: 44px; height: 44px; padding: 0; }
+
+  /* §3 cards, buttons, controls */
+  .card { margin-bottom: var(--space-2); }
+  .card-head { margin-bottom: var(--space-2); min-height: 24px; }
+  .plain { gap: var(--space-2); margin: var(--space-2) 0; }
+  button.primary:not(.sm):not(.btn) { min-height: 44px; }
+  button.secondary:not(.btn):not(.sm), button.dashed { min-height: 40px; }
+  button.btn:not(.sm):not(.icon-btn) { min-height: 40px; }
+  button.xl, .savebar .xl { min-height: 44px; font-size: 16px; }
+  .icon-sq { width: 44px; min-height: 44px; }
+  input, select, textarea { min-height: 44px; }
+  .field { margin: var(--space-2) 0; gap: var(--space-1); }
+  .seg { min-height: 40px; margin: var(--space-1) 0 var(--space-2); }
+  .seg button { min-height: 36px; position: relative; }
+  .seg button::after { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
+  .chip-btn { min-height: 40px; }
+  button.chip { min-height: 36px; position: relative; }
+  button.chip::after { content: ''; position: absolute; inset: -4px 0; }
+  .cbox i { width: 24px; height: 24px; border-radius: 8px; }
+  .empty-card { padding: var(--space-4) var(--space-3); }
+  .section-head { margin: var(--space-2) 0; }
+  .daytabs button { height: 56px; }
+
+  /* §4.1 workout library rows */
+  .wcard-head { align-items: center; gap: var(--space-2); }
+  .wcard-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); background: transparent; border: 0; padding: 0; text-align: left; justify-content: flex-start; min-height: 44px; border-radius: 0; }
+  .wcard-open h3 { font-size: 16px; line-height: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li.card.wcard { padding: 6px var(--space-2) 6px var(--space-3); }
+  .wcard .cat-tile { width: 36px; height: 36px; border-radius: 10px; }
+  .wcard .cat-tile svg { width: 20px; height: 20px; }
+  .wcard-meta { display: block; color: var(--color-text-secondary); font-size: 13px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+  .section-head .btn.primary { min-height: 36px; position: relative; }
+  .cat-filter { display: flex; gap: 6px; overflow-x: auto; margin-bottom: var(--space-2); scrollbar-width: none; }
+  .cat-filter button { flex: 1 0 auto; min-height: 32px; position: relative; border-radius: var(--radius-full); padding: 0 10px; font-size: 13px; }
+  .cat-filter button::after { content: ''; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
+  .cat-filter b { font-size: 15px; }
+  .cat-filter svg { width: 16px; height: 16px; }
+
+  /* §4.1 Today / schedule drill rows */
+  .instance .node { padding: 2px 0; }
+  .drow { min-height: 52px; }
+  .instance .node.d1 .drow { min-height: 48px; }
+  .drow-main b { font-size: 15px; }
+  .drow .compact-track { flex: none; min-height: 36px; position: relative; padding: 0 10px; }
+  .drow .compact-track::after { content: ''; position: absolute; inset: -4px 0; }
+  .drow .row-menu { width: 40px; min-width: 40px; height: 44px; }
+  .res { min-width: 48px; }
+  .res b { font-size: 20px; }
+
+  /* §4.2 builder */
+  .builder .inline-field { flex-direction: row; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; }
+  .builder .inline-field > span:first-child { flex: none; min-width: 40px; }
+  .builder .inline-field > input { flex: 1; }
+  .builder .cat-line { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; }
+  .builder .cat-line > .field-label { flex: none; min-width: 40px; margin: 0; }
+  .cat-picker { flex: 1; display: flex; gap: 4px; }
+  .cat-picker button { flex: 1 1 0; min-width: 0; min-height: 36px; flex-direction: row; gap: 4px; padding: 0 4px; border-radius: var(--radius-full); position: relative; white-space: nowrap; }
+  .cat-picker button::after { content: ''; position: absolute; inset: -4px 0; }
+  .cat-picker button svg { width: 16px; height: 16px; }
+  .cat-picker button.on { box-shadow: none; }
+  .builder-notes-row { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; }
+  .builder-notes-row .notes-toggle { min-height: 36px; padding: 0 var(--space-2); position: relative; }
+  .builder-notes-row .notes-toggle::after { content: ''; position: absolute; inset: -4px 0; }
+  .builder-notes-row .minutes-inline { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: var(--type-label-size); font-weight: 600; color: var(--color-text-secondary); }
+  .builder-notes-row .minutes-inline input { width: 72px; text-align: center; min-height: 40px; }
+  .builder-count { margin: var(--space-2) 0 var(--space-1); }
+  .tree .card.node { flex-wrap: nowrap; min-height: 52px; padding: 2px var(--space-1) 2px var(--space-3); }
+  .tree .card.node.editing { flex-wrap: wrap; }
+  .tree .card.node .node-main { flex: 1 1 auto; padding: 4px 0; }
+  .node-main .node-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .node-main > .meta { font-size: 12px; line-height: 14px; }
+  .size-chip button { min-height: 44px; width: 36px; }
+  .size-chip .size-val { width: 44px; }
+  .tree .card.node .icon-btn { width: 40px; min-width: 40px; }
+  .quick-add { margin-top: var(--space-2); }
+  .quick-add .overline-row { align-items: center; margin-bottom: var(--space-1); }
+  .qa-tabs { display: flex; gap: 4px; margin: 0; }
+  .qa-tabs button { min-height: 36px; width: 40px; flex-direction: row; padding: 0; border-radius: var(--radius-full); position: relative; }
+  .qa-tabs button::after { content: ''; position: absolute; inset: -4px 0; }
+  .qa-tabs button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .qa-chips { gap: 6px 4px; }
+  .qa-chip { min-height: 36px; padding: 0 10px; font-size: 14px; position: relative; }
+  .qa-chip::after { content: ''; position: absolute; inset: -4px 0; }
+
+  /* §4.3 gym lift tracker */
+  .lift-tracker .tracker-card { padding: var(--space-2) var(--space-3); }
+  .lift-tracker .tracker-title { font-size: 24px; line-height: 26px; }
+  .lift-line { margin: 2px 0; font-size: 14px; }
+  .lift-summary-line { margin: 2px 0 0; font-size: 13px; color: var(--color-text-secondary); }
+  .lift-summary-line b { color: var(--color-text-primary); font-weight: 600; }
+  .lift-tracker .card { padding: var(--space-2) var(--space-3); }
+  .lift-head, .lift-row { grid-template-columns: 24px minmax(0, 1.6fr) minmax(0, 1fr) 48px 32px; gap: 6px; }
+  .lift-row { min-height: 48px; padding: 2px 0; }
+  .lift-row input { min-height: 44px; height: 44px; font-size: 20px; border-radius: 12px; }
+  .lift-row .bw { width: 38px; min-height: 44px; height: 44px; }
+  .lift-row .set-check { width: 48px; height: 48px; min-height: 48px; border-radius: 12px; }
+  .lift-row .set-del { width: 32px; min-width: 32px; height: 48px; }
+  .lift-tracker button.dashed { min-height: 40px; }
+  .lift-tracker { padding-bottom: 110px; }
+
+  /* §4.4 Stats */
+  .stats-controls { display: flex !important; align-items: center; gap: 6px; margin: var(--space-1) 0 2px; }
+  .stats-controls .seg { margin: 0; }
+  .stats-controls .view-seg { flex: 1.3 1 0; }
+  .stats-controls .period-seg { flex: 1 1 0; }
+  .stats-controls .date-chip { position: relative; flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-md); border: 1px solid var(--color-border-subtle); background: var(--color-bg-surface); color: var(--color-text-secondary); }
+  .stats-controls .date-chip input { position: absolute; inset: 0; opacity: 0; width: 100%; min-height: 0; padding: 0; }
+  .stats-caption { margin: 0 0 var(--space-2); font-size: 12px; line-height: 16px; color: var(--color-text-secondary); }
+  .stats-title-row { display: flex; align-items: center; gap: 4px; margin: 0 0 var(--space-1); }
+  .stats-title-row h1 { font-size: var(--type-h2-size); }
+  .stats-title-row .icon-btn { width: 32px; min-width: 32px; height: 32px; min-height: 32px; color: var(--color-text-secondary); }
+  .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .stat-card { padding: 6px 8px; border-radius: var(--radius-md); min-height: 64px; }
+  .stat-card .stat-label { font-size: 11px; line-height: 13px; }
+  .stat-value { font-size: 24px; line-height: 26px; margin: 1px 0; }
+  .stat-sub { font-size: 12px; line-height: 14px; gap: 4px; }
+  .stat-card .tag { font-size: 10px; padding: 0 4px; margin-left: 0; }
+  .trend { font-size: 11px; line-height: 13px; margin-top: 1px; }
+  .court-totals > div { padding: 6px 8px; }
+  .court-totals b { font-size: 24px; line-height: 26px; }
+}
+
+/* Workout library row opener (all widths): looks like plain content */
+.wcard-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-3); background: transparent; border: 0; padding: 0; text-align: left; justify-content: flex-start; border-radius: 0; }
+.wcard-open h3 { margin-bottom: var(--space-1); }
+.wcard-open .chips { display: flex; }
+
+/* Quick-add: category chips sit on the "QUICK ADD" label line (phones) */
+@media (max-width: 639px) {
+  .quick-add { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-2); }
+  .quick-add > .overline-row { margin: 0; }
+  .quick-add > .overline-row .meta { display: none; }
+  .quick-add > .qa-tabs { justify-self: end; }
+  .quick-add > .qa-chips, .quick-add > :not(.overline-row):not(.qa-tabs) { grid-column: 1 / -1; }
+  .quick-add > .qa-chips { margin-top: var(--space-2); }
+}
+
+/* Compact visual sizes with tap areas kept >= 48 px (existing gate-a tap-target test measures the element box,
+   and PIXEL asks for 44 px hit areas on small controls): the control keeps a transparent 48 px box and draws its
+   compact visual with a pseudo-element behind the label. */
+@media (max-width: 639px) {
+  button.chip::after { content: none; }
+  .seg button::after, .cat-filter button::after, .cat-picker button::after, .qa-tabs button::after { content: none; }
+
+  .seg { background: transparent; border-color: transparent; padding: 0; gap: var(--space-1); }
+  .seg button { position: relative; z-index: 0; min-height: 48px; background: transparent; }
+  .seg button::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 40px; margin-top: -20px; border-radius: var(--radius-md); background: var(--color-bg-surface); border: 1px solid var(--color-border-subtle); }
+  .seg button.on::before, .seg button[aria-checked="true"]::before, .seg button[aria-selected="true"]::before { background: var(--color-bg-overlay); border-color: var(--color-border-default); box-shadow: inset 0 -2px 0 var(--color-accent); }
+  .seg button.on, .seg button[aria-checked="true"], .seg button[aria-selected="true"] { box-shadow: none; background: transparent; }
+
+  button.btn:not(.icon-btn):not(.icon-sq), button.secondary:not(.btn):not(.sm), button.dashed, button.chip-btn { position: relative; z-index: 0; min-height: 48px; background: transparent !important; border-color: transparent !important; }
+  button.btn:not(.icon-btn):not(.icon-sq)::before, button.secondary:not(.btn):not(.sm)::before, button.dashed::before, button.chip-btn::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 40px; margin-top: -20px; border-radius: var(--radius-md); background: var(--color-bg-raised); border: 1px solid var(--color-border-default); }
+  button.btn.primary::before, button.primary.btn::before { background: var(--color-accent); border-color: var(--color-accent); }
+  button.btn.primary, button.primary.btn { color: var(--color-on-accent); }
+  button.btn.ghost::before, button.ghost.btn::before { background: transparent; border-color: transparent; }
+  button.dashed::before, button.btn.dashed::before { background: transparent; border: 1.5px dashed var(--color-border-default); }
+  button.btn.outline::before { background: transparent; border-color: var(--color-accent-border); }
+  .section-head .btn.primary { min-height: 48px; }
+  .section-head .btn.primary::before { height: 36px; margin-top: -18px; border-radius: var(--radius-full); }
+
+  .cat-filter button, .cat-picker button, .qa-tabs button { min-height: 48px; position: relative; z-index: 0; background: transparent !important; border-color: transparent !important; }
+  .cat-filter button::before, .qa-tabs button::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 32px; margin-top: -16px; border-radius: var(--radius-full); background: var(--color-bg-surface); border: 1px solid var(--color-border-subtle); }
+  .cat-picker button::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 36px; margin-top: -18px; border-radius: var(--radius-full); background: var(--color-bg-surface); border: 1.5px solid var(--color-border-default); }
+  .cat-filter button.on::before, .qa-tabs button.on::before { border-color: var(--cat, var(--color-accent)); background: var(--color-bg-overlay); }
+  .cat-picker button.on::before { border-color: var(--cat); background: color-mix(in srgb, var(--cat) 14%, var(--color-bg-surface)); }
+
+  .qa-chip, button.chip { min-height: 48px; position: relative; z-index: 0; }
+  .qa-chip { background: transparent; border-color: transparent; }
+  .qa-chip::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 36px; margin-top: -18px; border-radius: var(--radius-full); background: var(--color-bg-inset); border: 1px solid color-mix(in srgb, var(--cat, var(--color-border-strong)) 45%, var(--color-border-default)); }
+  .qa-chip.mine::before { border-style: dashed; }
+  .qa-chip.custom::before { border: 1.5px dashed var(--color-accent); background: transparent; }
+  button.chip { background: transparent; border-color: transparent; }
+  button.chip::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 36px; margin-top: -18px; border-radius: var(--radius-full); background: var(--color-bg-overlay); border: 1px solid transparent; }
+  button.chip.on::before { background: var(--color-accent-subtle); border-color: var(--color-accent); }
+  .setsize .chips .chip::before { height: 44px; margin-top: -22px; border-radius: var(--radius-md); background: var(--color-bg-inset); border: 1px solid var(--color-border-default); }
+
+  .drow .compact-track::after, .builder-notes-row .notes-toggle::after { content: none; }
+  .drow .compact-track, .builder-notes-row .notes-toggle { min-height: 48px; }
+  .stats-title-row .icon-btn { width: 48px; min-width: 48px; height: 48px; min-height: 48px; }
+
+  /* In-session controls stay big */
+  .qb-row2 button { min-height: 68px; }
+  .qb-row3 button, .qb-row4 button { min-height: 48px; }
+  .lift-row .set-check { width: 48px; height: 48px; min-height: 48px; }
+}
+
+/* Toast must not swallow taps on controls under it (e.g. the set-size sheet button while the quick-add toast is showing) */
+.toast { pointer-events: none; }
+.toast button { pointer-events: auto; }
+
+/* Builder type chips must fit 360-393 px: no horizontal overflow (overflow widens the mobile layout viewport and pushes the fixed Save bar off-screen) */
+@media (max-width: 639px) {
+  .builder .cat-line { min-width: 0; }
+  .builder .cat-picker { min-width: 0; }
+  .cat-picker button { min-width: 0; padding: 0 2px; font-size: 11px; gap: 3px; overflow: hidden; }
+  .cat-picker button span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .cat-picker button svg { flex: none; }
+}
+@media (max-width: 380px) { .cat-picker button svg { display: none; } }
+
+/* Simpler and safe: compact controls keep their own background/border and a 48 px box (tap-target test + easy tapping).
+   The pseudo-element "small visual" approach hid the primary Save button (negative z-index painted behind the bar), so it is disabled here. */
+@media (max-width: 639px) {
+  .seg { background: var(--color-bg-surface); border: 1px solid var(--color-border-subtle); padding: var(--space-1); }
+  .seg button { min-height: 40px; }
+  .seg button.on, .seg button[aria-checked="true"], .seg button[aria-selected="true"] { background: var(--color-bg-overlay); box-shadow: inset 0 -2px 0 var(--color-accent); }
+  .seg button::before, button.btn::before, button.secondary::before, button.dashed::before, button.chip-btn::before, .cat-filter button::before, .cat-picker button::before, .qa-tabs button::before, .qa-chip::before, button.chip::before { content: none; }
+  button.btn:not(.icon-btn):not(.icon-sq) { background: var(--color-bg-raised) !important; border-color: var(--color-border-default) !important; min-height: 48px; }
+  button.btn.primary, button.primary.btn, button.primary:not(.sm):not(.btn) { background: var(--color-accent) !important; border-color: var(--color-accent) !important; color: var(--color-on-accent); }
+  button.btn.ghost, button.ghost.btn { background: transparent !important; border-color: transparent !important; }
+  button.btn.outline { background: transparent !important; border-color: var(--color-accent-border) !important; }
+  button.dashed, button.btn.dashed { background: transparent !important; border: 1.5px dashed var(--color-border-default) !important; }
+  button.secondary:not(.btn):not(.sm) { background: var(--color-bg-raised) !important; border-color: var(--color-border-default) !important; }
+  .cat-filter button { background: var(--color-bg-surface) !important; border: 1px solid var(--color-border-subtle) !important; min-height: 48px; }
+  .cat-filter button.on { border-color: var(--cat, var(--color-accent)) !important; background: var(--color-bg-overlay) !important; }
+  .cat-picker button { background: var(--color-bg-surface) !important; border: 1.5px solid var(--color-border-default) !important; min-height: 44px; }
+  .cat-picker button.on { border-color: var(--cat) !important; background: color-mix(in srgb, var(--cat) 14%, var(--color-bg-surface)) !important; }
+  .qa-tabs button { border: 1px solid var(--color-border-subtle) !important; min-height: 44px; }
+  .qa-tabs button.on { border-color: var(--cat) !important; background: color-mix(in srgb, var(--cat) 12%, var(--color-bg-surface)) !important; }
+  .qa-chip { background: var(--color-bg-inset); border: 1px solid color-mix(in srgb, var(--cat, var(--color-border-strong)) 45%, var(--color-border-default)); min-height: 44px; }
+  .qa-chip.mine { border-style: dashed; }
+  .qa-chip.custom { border: 1.5px dashed var(--color-accent); background: transparent; }
+  button.chip { background: var(--color-bg-overlay); }
+  button.chip.on { background: var(--color-accent-subtle); border-color: var(--color-accent); }
+  .savebar .xl { min-height: 48px; }
+}
+@media (max-width: 639px) {
+  .savebar button.btn.primary.xl { background: var(--color-accent) !important; border-color: var(--color-accent) !important; color: var(--color-on-accent) !important; }
+  .savebar button.btn.primary.xl:disabled { background: var(--color-bg-raised) !important; color: var(--color-text-disabled) !important; }
+  .cat-picker button svg { display: none; }
+  .cat-picker button { font-size: 12px; }
+}
+@media (max-width: 639px) {
+  .seg button { min-height: 48px; }
+  input, select, textarea { min-height: 48px; }
+  .stats-controls .date-chip { height: 48px; width: 44px; }
+  button.primary:not(.sm):not(.btn) { min-height: 48px; }
+}
+@media (max-width: 639px) { .stats-controls .date-chip input { min-height: 48px; height: 48px; } .stats-controls .date-chip { height: 48px; } }
+@media (max-width: 639px) {
+  button.btn.primary:not(.icon-btn) { background: var(--color-accent) !important; border-color: var(--color-accent) !important; color: var(--color-on-accent) !important; }
+  button.btn.primary:disabled { background: var(--color-bg-raised) !important; color: var(--color-text-disabled) !important; }
+}

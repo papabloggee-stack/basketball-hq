@@ -106,11 +106,14 @@ export function LiftTracker(props: { drillEntryId: string; go?: (route: string, 
         <p className="muted">{workout?.title ?? ''}{workout ? ` · ${workout.date}` : ''}</p>
         {drill.notes && <p className="note-preview">{drill.notes}</p>}
         {lastTime && <p className="meta last-time" data-testid="lift-last-time">Last time ({shortDate(lastTime.date)}): {setsText(lastTime.sets)}</p>}
-        <div className="tiles" data-testid="lift-summary">
+        <div className="tiles desk-only" data-testid="lift-summary">
           <div className="tile"><span className="stat-label">Sets done</span><b className="num" data-testid="lift-sum-sets">{done.length}{target ? <small>/{target.sets}</small> : null}</b></div>
           <div className="tile"><span className="stat-label">Reps</span><b className="num" data-testid="lift-sum-reps">{reps}</b></div>
           <div className="tile"><span className="stat-label">Volume</span><b className="num vol" data-testid="lift-sum-volume">{fmtVolume(volume)}</b></div>
         </div>
+        <p className="lift-summary-line compact-only" data-testid="lift-summary-compact">
+          <b className="num" data-testid="lift-sum-sets-compact">{done.length}{target ? `/${target.sets}` : ''}</b> sets · <b className="num" data-testid="lift-sum-reps-compact">{reps}</b> reps · <b className="num" data-testid="lift-sum-volume-compact">{fmtVolume(volume)}</b>
+        </p>
       </div>
 
       <div className="card">

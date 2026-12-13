@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useState, type ReactNode } from 'react';
 import type { BhqDb } from '../db/db';
 import { isLocalDate, todayLocal } from '../domain/dates';
 import type { ShotCategory } from '../domain/types';
@@ -21,6 +21,22 @@ import { TrackerScreen } from './TrackerScreen';
 import { TrainScreen } from './TrainScreen';
 import { WorkoutBuilder } from './WorkoutBuilder';
 import { getCourtMode, setCourtMode } from './settingsHooks';
+
+/** Compact Stats (PIXEL compact-ui-spec §4.4): phones show the view switch, period chips and date as ONE control row.
+ *  StatsTabs owns the row and publishes a slot element; the Stats screens portal their period chips + date chip into it on phones. */
+export const StatsControlsSlot = createContext<HTMLElement | null>(null);
+export function useCompactPhone() {
+  const q = '(max-width: 639px)';
+  const [m, setM] = useState(() => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(q).matches);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia(q);
+    const on = () => setM(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return m;
+}
 
 type Tab = 'home' | 'schedule' | 'train' | 'stats' | 'more';
 const TABS: { id: Tab; label: string; Icon: typeof House }[] = [
@@ -106,6 +122,7 @@ export function App({ db }: { db: BhqDb }) {
         <header className="topbar">
           {back && <button type="button" className="icon-btn" aria-label="Back" onClick={back} data-testid="back"><ArrowLeft size={24} aria-hidden="true" /></button>}
           {title ? <h1 className="topbar-title">{title}</h1> : <Wordmark />}
+          {route.tab === 'stats' && !fullScreen && <button type="button" className="icon-btn head-icon compact-only" aria-label="Share with APEX" onClick={() => setShare({})} data-testid="share-apex-stats"><Share2 size={22} aria-hidden="true" /></button>}
           {showLog && <button type="button" className="log-pill" onClick={() => setLogOpen(true)} data-testid="log-pill"><Plus size={18} aria-hidden="true" strokeWidth={2.4} /> Log</button>}
           <SaveStatus onClick={() => nav('/more/data')} />
         </header>
@@ -141,17 +158,25 @@ export function App({ db }: { db: BhqDb }) {
 }
 
 function StatsTabs(props: { go: (r: string) => void; active: 'shooting' | 'summary'; onShare: () => void; children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   return (
-    <>
+    <StatsControlsSlot.Provider value={slot}>
       <div className="screen stats-head">
-        <div className="seg" role="tablist" aria-label="Stats views">
+        <div className="stats-controls compact-only">
+          <div className="seg view-seg" role="tablist" aria-label="Stats views">
+            <button type="button" role="tab" aria-selected={props.active === 'shooting'} className={props.active === 'shooting' ? 'on' : ''} onClick={() => props.go('/stats')} data-testid="stats-shooting-compact">Shooting</button>
+            <button type="button" role="tab" aria-selected={props.active === 'summary'} className={props.active === 'summary' ? 'on' : ''} onClick={() => props.go('/stats/summary')} data-testid="stats-summary-compact">Summary</button>
+          </div>
+          <div className="stats-slot" ref={setSlot} style={{ display: 'contents' }} />
+        </div>
+        <div className="seg desk-only" role="tablist" aria-label="Stats views">
           <button type="button" role="tab" aria-selected={props.active === 'shooting'} className={props.active === 'shooting' ? 'on' : ''} onClick={() => props.go('/stats')} data-testid="stats-shooting">Shooting</button>
           <button type="button" role="tab" aria-selected={props.active === 'summary'} className={props.active === 'summary' ? 'on' : ''} onClick={() => props.go('/stats/summary')} data-testid="stats-summary">Summary</button>
         </div>
-        <button type="button" className="btn secondary wide share-entry" onClick={props.onShare} data-testid="share-apex-stats"><Share2 size={20} aria-hidden="true" /> Share with APEX</button>
+        <button type="button" className="btn secondary wide share-entry desk-only" onClick={props.onShare}><Share2 size={20} aria-hidden="true" /> Share with APEX</button>
       </div>
       {props.children}
-    </>
+    </StatsControlsSlot.Provider>
   );
 }
 

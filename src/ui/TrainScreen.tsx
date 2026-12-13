@@ -108,16 +108,21 @@ function WorkoutList(props: { go: (r: string) => void }) {
           return (
             <li key={t.id} className="card wcard" data-testid="workout-item">
               <div className="wcard-head">
-                <CategoryTile category={catOf(t)} testId="workout-cat" />
-                <div className="grow"><h3>{t.name}</h3>
-                  {t.description?.trim() && <p className="meta wfocus">{t.description}</p>}
-                  <div className="chips"><CategoryChip category={catOf(t)} /><span className="chip">{top} drill{top === 1 ? '' : 's'}</span>{(t.targetMinutes || est > 0) && <span className="chip"><Clock size={14} aria-hidden="true" /> {t.targetMinutes ? `${t.targetMinutes}` : `≈ ${est}`} min</span>}<span className="chip">{lastLabel(t.id)}</span></div>
-                </div>
+                <button type="button" className="wcard-open" onClick={() => props.go(`/train/workout/${t.id}`)} aria-label={`Open ${t.name}`} data-testid="workout-open">
+                  <CategoryTile category={catOf(t)} testId="workout-cat" />
+                  <span className="grow"><h3>{t.name}</h3>
+                    <span className="wcard-meta compact-only">{WORKOUT_CATEGORY_LABEL[catOf(t)]} · {top} drill{top === 1 ? '' : 's'}{(t.targetMinutes || est > 0) ? ` · ${t.targetMinutes ? '' : '≈'} ${t.targetMinutes || est} min` : ''}</span>
+                    <span className="desk-only">
+                      {t.description?.trim() && <p className="meta wfocus">{t.description}</p>}
+                      <span className="chips"><CategoryChip category={catOf(t)} /><span className="chip">{top} drill{top === 1 ? '' : 's'}</span>{(t.targetMinutes || est > 0) && <span className="chip"><Clock size={14} aria-hidden="true" /> {t.targetMinutes ? `${t.targetMinutes}` : `≈ ${est}`} min</span>}<span className="chip">{lastLabel(t.id)}</span></span>
+                    </span>
+                  </span>
+                </button>
                 <button type="button" className="icon-btn" aria-label={`More actions for ${t.name}`} onClick={() => setMenu(t)} data-testid="workout-menu"><Ellipsis size={24} aria-hidden="true" /></button>
               </div>
-              <div className="btn-grid">
-                <button type="button" className="btn secondary" onClick={() => setSchedule(t)} data-testid="schedule-workout"><CalendarPlus size={20} aria-hidden="true" /> Add to schedule</button>
-                <button type="button" className="btn secondary" onClick={() => props.go(`/train/workout/${t.id}`)} data-testid="edit-workout"><Pencil size={20} aria-hidden="true" /> Edit</button>
+              <div className="btn-grid desk-only">
+                <button type="button" className="btn secondary" onClick={() => setSchedule(t)} data-testid="schedule-workout-btn"><CalendarPlus size={20} aria-hidden="true" /> Add to schedule</button>
+                <button type="button" className="btn secondary" onClick={() => props.go(`/train/workout/${t.id}`)} data-testid="edit-workout-btn"><Pencil size={20} aria-hidden="true" /> Edit</button>
               </div>
             </li>
           );
@@ -126,9 +131,9 @@ function WorkoutList(props: { go: (r: string) => void }) {
       {menu && (
         <Sheet title={menu.name} onClose={() => setMenu(null)} testId="workout-menu-sheet">
           <ul className="plain menu-list">
-            <li><button type="button" className="list-row nav" onClick={() => { const t = menu; setMenu(null); props.go(`/train/workout/${t.id}`); }}><Pencil size={20} /> <span className="grow"><b>Edit workout</b></span></button></li>
+            <li><button type="button" className="list-row nav" data-testid="edit-workout" onClick={() => { const t = menu; setMenu(null); props.go(`/train/workout/${t.id}`); }}><Pencil size={20} /> <span className="grow"><b>Edit workout</b></span></button></li>
             <li><button type="button" className="list-row nav" data-testid="duplicate-workout" onClick={() => { const t = menu; setMenu(null); void run(async () => { const c = await duplicateTemplate(db, t.id); setToast({ text: `Duplicated “${t.name}”` }); props.go(`/train/workout/${c.id}`); }); }}><Copy size={20} /> <span className="grow"><b>Duplicate</b></span></button></li>
-            <li><button type="button" className="list-row nav" onClick={() => { const t = menu; setMenu(null); setSchedule(t); }}><CalendarPlus size={20} /> <span className="grow"><b>Add to schedule</b></span></button></li>
+            <li><button type="button" className="list-row nav" data-testid="schedule-workout" onClick={() => { const t = menu; setMenu(null); setSchedule(t); }}><CalendarPlus size={20} /> <span className="grow"><b>Add to schedule</b></span></button></li>
             <li><button type="button" className="list-row nav danger-text" data-testid="delete-workout" onClick={() => { const t = menu; setMenu(null); setConfirm(t); }}><Trash2 size={20} /> <span className="grow"><b>Delete</b></span><small className="meta">Undo right after</small></button></li>
           </ul>
         </Sheet>

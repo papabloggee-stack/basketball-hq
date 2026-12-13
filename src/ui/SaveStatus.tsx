@@ -13,7 +13,7 @@ export function SaveStatus(props: { onClick?: () => void }) {
     <button type="button" className={`save-pill ${cls}`} data-testid="save-status" data-status={s.status} role="status" aria-live="polite"
       title={s.status === 'saved' ? `Saved at ${s.at.toLocaleTimeString()}` : s.status === 'error' ? s.message : undefined} onClick={props.onClick}>
       <i className="dot" aria-hidden="true" />
-      {offline ? 'Offline: saved on device' : text}
+      <span className="save-text">{offline ? 'Offline: saved on device' : text}</span>
     </button>
   );
 }

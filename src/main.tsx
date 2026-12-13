@@ -6,6 +6,7 @@ import '@fontsource/barlow-condensed/latin-700.css';
 import '@fontsource-variable/inter/wght.css';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/compact.css';
 import { openAppDb } from './db/db';
 import { friendlyMessage } from './db/errors';
 import { requestPersistentStorage } from './db/persist';

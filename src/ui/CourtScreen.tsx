@@ -1,5 +1,6 @@
+import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { spotState, spotStats, type SpotStat } from '../domain/court';
 import { Court, Legend } from './TrackerScreen';
 import { Glyph } from './perf';
@@ -10,6 +11,8 @@ import { friendlyMessage } from '../db/errors';
 import { addShot, updateShot } from '../db/repo/shots';
 import { getSettings } from '../db/repo/settings';
 import { useDb } from './context';
+import { StatsControlsSlot, useCompactPhone } from './App';
+import { CalendarDays } from './icons';
 
 type View = ShotCategory | 'fg';
 const VIEWS: { id: View; label: string }[] = [
@@ -26,6 +29,8 @@ const VIEWS: { id: View; label: string }[] = [
  */
 export function CourtScreen(props: { date: string; setDate: (d: string) => void; onLogSpot: (c: ShotCategory, id: string) => void }) {
   const db = useDb();
+  const slot = useContext(StatsControlsSlot);
+  const compact = useCompactPhone();
   const [view, setView] = useState<View>('three');
   const [period, setPeriod] = useState<Period>('day');
   const [from, to] = periodRange(period, props.date);
@@ -54,15 +59,27 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
           <button key={v.id} type="button" role="radio" aria-checked={view === v.id} className={view === v.id ? 'on' : ''} onClick={() => setView(v.id)} data-testid={`court-view-${v.id}`}>{v.label}</button>
         ))}
       </div>
-      <div className="seg" role="radiogroup" aria-label="Period">
-        {(['day', 'week', 'month'] as const).map((p) => (
-          <button key={p} type="button" role="radio" aria-checked={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)} data-testid={`court-period-${p}`}>{p[0]!.toUpperCase() + p.slice(1)}</button>
-        ))}
-      </div>
-      <label className="field inline">
-        <span>{period === 'day' ? 'Date' : 'Including'}</span>
-        <input type="date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} data-testid="court-date" />
-      </label>
+      {(() => {
+        const controls = (
+          <>
+            <div className={`seg ${compact ? 'period-seg' : 'desk-only'}`} role="radiogroup" aria-label="Period">
+              {(['day', 'week', 'month'] as const).map((p) => (
+                <button key={p} type="button" role="radio" aria-checked={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)} data-testid={`court-period-${p}`}>{compact ? p[0]!.toUpperCase() : p[0]!.toUpperCase() + p.slice(1)}</button>
+              ))}
+            </div>
+            {compact ? (
+              <label className="date-chip" aria-label={period === 'day' ? 'Date' : 'Including date'}><CalendarDays size={20} aria-hidden="true" /><input type="date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} data-testid="court-date" /></label>
+            ) : (
+              <label className="field inline">
+                <span>{period === 'day' ? 'Date' : 'Including'}</span>
+                <input type="date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} data-testid="court-date" />
+              </label>
+            )}
+          </>
+        );
+        return compact && slot ? createPortal(controls, slot) : controls;
+      })()}
+      {compact && <p className="stats-caption num" data-testid="court-range-caption">{from === to ? from : `${from} → ${to}`} · workout shots</p>}
 
       <div className="court-totals" data-testid="court-totals">
         <div><span className="stat-label">Made</span><b className="num" data-testid="court-made">{total.makes}</b></div>

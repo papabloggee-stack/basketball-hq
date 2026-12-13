@@ -28,7 +28,7 @@ async function newWorkout(page: Page, name: string, cat: 'shooting' | 'handling'
 async function saveAndSchedule(page: Page, name: string) {
   await page.getByTestId('builder-save').click();
   const item = page.getByTestId('workout-item').filter({ hasText: name });
-  await item.getByTestId('schedule-workout').click();
+  await item.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(iso(new Date()));
   await page.getByTestId('sched-save').click();
   await waitSaved(page);
@@ -96,7 +96,7 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
   await expect(page.getByTestId('builder-drill').first()).toHaveAttribute('data-kind', 'shooting');
   await saveAndSchedule(page, 'Game-speed shooting');
   // Screenshot: reopen the builder (no toast), tall phone viewport so picker, drills and quick-add are all in one picture
-  await page.getByTestId('workout-item').filter({ hasText: 'Game-speed shooting' }).getByTestId('edit-workout').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Game-speed shooting' }).getByTestId('workout-menu').click(); await page.getByTestId('edit-workout').click();
   await page.setViewportSize({ width: 390, height: 1400 });
   await page.evaluate(() => { window.scrollTo(0, 0); (document.activeElement as HTMLElement | null)?.blur(); });
   await shot(page, '35-easy-drill-builder');
@@ -138,7 +138,7 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
   await go(page, '/train/workouts');
   await expect(page.getByTestId('workout-item')).toHaveCount(4);
   // horizontal overflow check at 390 px on the builder
-  await page.getByTestId('workout-item').filter({ hasText: 'Gym — legs & pull' }).getByTestId('edit-workout').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Gym — legs & pull' }).getByTestId('workout-menu').click(); await page.getByTestId('edit-workout').click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 

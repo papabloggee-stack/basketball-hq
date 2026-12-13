@@ -52,7 +52,7 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
 
   // schedule it on a PAST date
   const past = new Date(); past.setDate(past.getDate() - 3);
-  await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(iso(past));
   await page.getByTestId('sched-save').click();
   await waitSaved(page);
@@ -87,7 +87,7 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   // template not changed by instance edit
   await page.getByTestId('tab-train').click();
   await page.getByTestId('train-workouts').click();
-  await page.getByTestId('edit-workout').click();
+  await page.getByTestId('workout-menu').click(); await page.getByTestId('edit-workout').click();
   await expect(page.getByTestId('builder-tree')).toContainText('Ballhandling');
   await expect(page.getByTestId('builder-tree')).not.toContainText('Two-ball');
 });
@@ -125,7 +125,7 @@ test('per-drill set size chip shows and edits; Add to schedule warns on overlap 
 
   await page.getByTestId('tab-train').click();
   await page.getByTestId('train-workouts').click();
-  await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(today);
   await page.getByTestId('sched-time').fill('17:30');
   await expect(page.getByTestId('overlap-warning')).toContainText('Overlaps Strength & conditioning');

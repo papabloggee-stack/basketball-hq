@@ -92,6 +92,7 @@ export function WorkoutBuilder(props: { templateId: string; back: () => void }) 
   const [picker, setPicker] = useState<{ parentKey: string | null } | null>(null);
   const [qaTab, setQaTab] = useState<WorkoutCategory | null>(null);
   const [sched, setSched] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: () => void; view?: string } | null>(null);
   const nameTimer = useRef<number | undefined>(undefined);
   const focusTimer = useRef<number | undefined>(undefined);
@@ -151,10 +152,11 @@ export function WorkoutBuilder(props: { templateId: string; back: () => void }) 
 
   return (
     <section className="screen builder" aria-label="Workout builder">
-      <label className="field"><span>Workout name</span><input value={name ?? ''} onChange={(e) => onName(e.target.value)} aria-invalid={!nameOk} data-testid="builder-name" /></label>
+      <label className="field inline-field"><span>Name</span><input value={name ?? ''} onChange={(e) => onName(e.target.value)} aria-invalid={!nameOk} data-testid="builder-name" /></label>
       {!nameOk && <p className="error" role="alert">Give the workout a name.</p>}
 
-      <span className="field-label">Workout type</span>
+      <div className="cat-line">
+      <span className="field-label">Type</span>
       <div className="cat-picker" role="radiogroup" aria-label="Workout type" data-testid="builder-cat">
         {WORKOUT_CATEGORIES.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={wCat === c} className={`c-${c} ${wCat === c ? 'on' : ''}`} data-testid={`builder-cat-${c}`}
@@ -164,12 +166,18 @@ export function WorkoutBuilder(props: { templateId: string; back: () => void }) 
           </button>
         ))}
       </div>
+      </div>
       {!tpl.category && tpl.nodes.length > 0 && <p className="meta" data-testid="builder-cat-inferred">Type guessed from the drills. Tap one to set it.</p>}
 
-      <div className="row2 builder-meta">
+      <div className="row2 builder-meta desk-only">
         <label className="field"><span>Focus / notes (optional)</span><input value={focus ?? ''} onChange={(e) => onFocus(e.target.value)} placeholder="e.g. Game-speed 3s, legs day" maxLength={500} data-testid="builder-focus" /></label>
         <label className="field"><span>Target minutes</span><input inputMode="numeric" value={minutes ?? ''} onChange={(e) => onMinutes(e.target.value)} placeholder={est ? `≈ ${est}` : 'e.g. 60'} aria-invalid={minutesBad} data-testid="builder-minutes" /></label>
       </div>
+      <div className="builder-notes-row compact-only">
+        <button type="button" className="btn ghost notes-toggle" aria-expanded={notesOpen || !!(focus ?? '').trim()} onClick={() => setNotesOpen((o) => !o)} data-testid="builder-notes-toggle">{(focus ?? '').trim() && !notesOpen ? `Notes: ${focus}` : notesOpen ? '− Notes' : '+ Notes'}</button>
+        <label className="minutes-inline"><span>Target</span><input inputMode="numeric" value={minutes ?? ''} onChange={(e) => onMinutes(e.target.value)} placeholder={est ? `≈ ${est}` : "—"} aria-label="Target minutes" aria-invalid={minutesBad} data-testid="builder-minutes-compact" /><span>min</span></label>
+      </div>
+      {(notesOpen) && <label className="field compact-only"><span className="sr-only">Focus / notes (optional)</span><input value={focus ?? ''} onChange={(e) => onFocus(e.target.value)} placeholder="Focus / notes, e.g. Game-speed 3s" maxLength={500} data-testid="builder-focus-compact" /></label>}
       {minutesBad && <p className="error" role="alert">Target minutes must be a whole number from 1 to 600.</p>}
       {err && <p className="error" role="alert" data-testid="builder-error">{err}</p>}
 

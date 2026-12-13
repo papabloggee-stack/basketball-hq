@@ -1,16 +1,22 @@
+import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { compareTrend, filterRows, formatAgg, groupBy, isSmallSample, periodRange, previousPeriodAnchor, summarize, type Period } from '../domain/stats';
 import type { ShotEntry, ShotLocation, ShotType } from '../domain/types';
 import { getSettings } from '../db/repo/settings';
 import { DEFAULT_SETTINGS } from '../domain/types';
 import { useDb } from './context';
+import { StatsControlsSlot, useCompactPhone } from './App';
+import { CalendarDays, Info } from './icons';
 import { StatCard } from './StatCard';
 import { fmtVolume, summarizeLifts, type LiftSet } from '../domain/lifts';
 import { CategoryIcon } from './categoryIcons';
 
 export function StatsScreen(props: { date: string; setDate: (d: string) => void }) {
   const db = useDb();
+  const slot = useContext(StatsControlsSlot);
+  const compact = useCompactPhone();
+  const [about, setAbout] = useState(false);
   const [period, setPeriod] = useState<Period>('week');
   const [from, to] = periodRange(period, props.date);
   const [pFrom, pTo] = periodRange(period, previousPeriodAnchor(period, props.date));
@@ -32,20 +38,34 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
 
   return (
     <section className="screen" aria-labelledby="stats-h">
-      <h1 id="stats-h">Shooting stats</h1>
-      <p className="muted">Practice only (games are kept separate). Percent = total makes ÷ total attempts.</p>
-      <div className="seg" role="radiogroup" aria-label="Period">
-        {(['day', 'week', 'month'] as const).map((p) => (
-          <button key={p} type="button" role="radio" aria-checked={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)} data-testid={`period-${p}`}>
-            {p[0]!.toUpperCase() + p.slice(1)}
-          </button>
-        ))}
+      <div className="stats-title-row">
+        <h1 id="stats-h">Shooting stats</h1>
+        <button type="button" className="icon-btn compact-only" aria-label="About shooting stats" aria-expanded={about} onClick={() => setAbout((a) => !a)} data-testid="stats-about"><Info size={18} aria-hidden="true" /></button>
       </div>
-      <label className="field inline">
-        <span>Including date</span>
-        <input type="date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} />
-      </label>
-      <p className="muted" data-testid="period-range">{from === to ? from : `${from} → ${to}`}</p>
+      <p className={`muted ${compact && !about ? 'desk-only' : ''}`}>Practice only (games are kept separate). Percent = total makes ÷ total attempts.</p>
+      {(() => {
+        const controls = (
+          <>
+            <div className={`seg ${compact ? 'period-seg' : 'desk-only'}`} role="radiogroup" aria-label="Period">
+              {(['day', 'week', 'month'] as const).map((p) => (
+                <button key={p} type="button" role="radio" aria-checked={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)} data-testid={`period-${p}`}>
+                  {compact ? p[0]!.toUpperCase() : p[0]!.toUpperCase() + p.slice(1)}
+                </button>
+              ))}
+            </div>
+            {compact ? (
+              <label className="date-chip" aria-label="Including date"><CalendarDays size={20} aria-hidden="true" /><input type="date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} /></label>
+            ) : (
+              <label className="field inline">
+                <span>Including date</span>
+                <input type="date" value={props.date} onChange={(e) => e.target.value && props.setDate(e.target.value)} />
+              </label>
+            )}
+          </>
+        );
+        return compact && slot ? createPortal(controls, slot) : controls;
+      })()}
+      <p className={compact ? 'stats-caption num' : 'muted'} data-testid="period-range">{from === to ? from : `${from} → ${to}`}</p>
       <div className="stat-grid" data-testid="stat-grid">
         <StatCard label="FG% (no FTs)" agg={cur.fg} threshold={th} trend={tr('fg')} testId="stat-fg" />
         <StatCard label="3PT" agg={cur.three} threshold={th} trend={tr('three')} testId="stat-three" />
