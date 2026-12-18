@@ -586,3 +586,24 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .node-title { display: flex; align-items: center; gap: 6px; }
 .node-cat { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: var(--cat); background: color-mix(in srgb, var(--cat) 14%, transparent); }
 .overline.lift-overline { color: var(--color-cat-strength); }
+
+/* FSE-9 fixes: 24h time input, Today expand/collapse, activity steps checklist, readable Track/Sets CTA, 4-choice drill type */
+.time-input-24 { flex: 1; min-width: 72px; min-height: 48px; text-align: center; font-size: 18px; font-weight: 600; background: transparent; border: 0; color: var(--color-text-primary); font-variant-numeric: tabular-nums; padding: 0 4px; }
+.time-input-24:focus { outline: none; }
+.today-whead { align-items: center; gap: var(--space-2); }
+.today-head-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); background: transparent; border: 0; padding: 0; text-align: left; justify-content: flex-start; min-height: 48px; color: inherit; }
+.today-head-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.today-head-text h3 { margin: 0; font-size: var(--type-h3-size); line-height: var(--type-h3-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-chev { flex: none; min-width: 48px; min-height: 48px; }
+.stats-note { margin: -4px 0 var(--space-2); font-size: var(--type-body-sm-size); }
+.drow .track-cta { flex: none; min-height: 48px; padding: 0 14px; font-weight: 700; }
+.step-box { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
+.step-list { gap: 4px; margin: 0 0 var(--space-2); }
+.step-row { display: flex; align-items: center; gap: var(--space-2); min-height: 48px; padding: 2px 0; }
+.step-row.done .step-label span { text-decoration: line-through; color: var(--color-text-tertiary); }
+.step-label { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; justify-content: flex-start; background: transparent; border: 0; padding: 0; text-align: left; color: var(--color-text-primary); font-size: var(--type-body-size); }
+.step-add-row { display: flex; gap: var(--space-2); align-items: center; }
+.step-add-row input { flex: 1; min-width: 0; }
+.step-draft-list { margin: 0 0 var(--space-1); gap: 4px; }
+.step-draft-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 4px 8px; border-radius: var(--radius-md); background: var(--color-bg-inset); min-height: 48px; }
+.cat-mini button small { white-space: normal; text-align: center; line-height: 1.15; word-break: normal; }

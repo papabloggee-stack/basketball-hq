@@ -5,7 +5,7 @@ import type { ShotCategory } from '../../domain/types';
 import { MAX_SET_SIZE, MIN_SET_SIZE } from '../../domain/types';
 import {
   DRILL_KINDS, LIFT_LIMITS, STAT_FIELDS, STAT_MAX, STAT_MIN, inferWorkoutCategory, isWorkoutCategory,
-  type Activity, type ActivityStatus, type Drill, type DrillEntry, type DrillShape, type StatField, type TemplateNode, type Workout, type WorkoutCategory, type WorkoutTemplate,
+  type Activity, type ActivityStatus, type ActivityStep, type Drill, type DrillEntry, type DrillShape, type StatField, type TemplateNode, type Workout, type WorkoutCategory, type WorkoutTemplate,
 } from '../../domain/workouts';
 import { checkLiftTarget } from '../../domain/lifts';
 import type { BhqDb } from '../db';
@@ -87,6 +87,13 @@ export function setDrillDeleted(db: BhqDb, id: string, deleted: boolean, tracker
   return tracker.track(db.transaction('rw', t(db).drills, async () => {
     const cur = await t(db).drills.get(id);
     if (cur) await t(db).drills.put({ ...cur, deletedAt: deleted ? nowIso() : null, updatedAt: nowIso() });
+  }));
+}
+
+/** Permanently remove a drill from the library. Safe because templates, workouts and logged drill entries keep their own copies and never join this table. */
+export function deleteDrillPermanently(db: BhqDb, id: string, tracker = saveTracker): Promise<void> {
+  return tracker.track(db.transaction('rw', t(db).drills, async () => {
+    await t(db).drills.delete(id);
   }));
 }
 
@@ -329,12 +336,21 @@ export function moveDrillEntry(db: BhqDb, id: string, dir: -1 | 1, tracker = sav
 }
 
 /** Edit a scheduled activity: title, date (reschedule, moves its workout and logged shots too), time, duration, notes. */
-export function updateActivity(db: BhqDb, id: string, patch: Partial<Pick<Activity, 'title' | 'date' | 'plannedStartMin' | 'plannedDurationMin' | 'notes'>>, tracker = saveTracker): Promise<Activity> {
+function sanitizeSteps(steps: ActivityStep[] | undefined): ActivityStep[] | undefined {
+  if (steps === undefined) return undefined;
+  const clean = steps.map((s) => ({ id: s.id || newId(), title: s.title.trim(), done: !!s.done })).filter((s) => s.title.length > 0);
+  if (clean.length > 50) throw new ValidationError('Too many steps (max 50).');
+  for (const s of clean) if (s.title.length > 120) throw new ValidationError('Each step must be 120 characters or fewer.');
+  return clean;
+}
+
+export function updateActivity(db: BhqDb, id: string, patch: Partial<Pick<Activity, 'title' | 'date' | 'plannedStartMin' | 'plannedDurationMin' | 'notes' | 'steps'>>, tracker = saveTracker): Promise<Activity> {
   const tb = t(db);
   return tracker.track(db.transaction('rw', [tb.activities, tb.workouts, db.shotEntries, db.liftSets], async () => {
     const cur = await tb.activities.get(id);
     if (!cur) throw new ValidationError('Activity not found');
-    const next: Activity = { ...cur, ...patch, updatedAt: nowIso() };
+    const cleanSteps = patch.steps !== undefined ? sanitizeSteps(patch.steps) : cur.steps;
+    const next: Activity = { ...cur, ...patch, ...(cleanSteps !== undefined ? { steps: cleanSteps } : {}), updatedAt: nowIso() };
     next.title = checkName(next.title, 'Activity');
     if (!isLocalDate(next.date)) throw new ValidationError('Pick a valid date.');
     if (next.plannedStartMin !== null && (!Number.isInteger(next.plannedStartMin) || next.plannedStartMin < 0 || next.plannedStartMin > 1439)) throw new ValidationError('Start time is not valid.');
@@ -360,16 +376,66 @@ export function updateActivity(db: BhqDb, id: string, patch: Partial<Pick<Activi
 }
 
 /** Add a non-workout activity (school, team practice, rest day…). */
-export function addActivity(db: BhqDb, input: { title: string; typeId: string; date: string; plannedStartMin: number | null; plannedDurationMin: number | null }, tracker = saveTracker): Promise<Activity> {
+export function addActivity(db: BhqDb, input: { title: string; typeId: string; date: string; plannedStartMin: number | null; plannedDurationMin: number | null; steps?: ActivityStep[] }, tracker = saveTracker): Promise<Activity> {
   const tb = t(db);
   return tracker.track(db.transaction('rw', tb.activities, async () => {
     if (!isLocalDate(input.date)) throw new ValidationError('Pick a valid date.');
+    const steps = sanitizeSteps(input.steps);
     const a: Activity = {
       ...base(), weekStart: weekStartOf(input.date), date: input.date, typeId: input.typeId, title: checkName(input.title, 'Activity'),
       plannedStartMin: input.plannedStartMin, plannedDurationMin: input.plannedDurationMin, status: 'planned', completedAt: null, notes: '',
       sortOrder: (input.plannedStartMin ?? 1440) * 1000, workoutId: null, rescheduledFromDate: null,
+      ...(steps && steps.length ? { steps } : {}),
     };
     await tb.activities.add(a);
     return a;
+  }));
+}
+
+/** Toggle one checklist step inside an activity. Ticking all steps marks the activity completed; unticking reverts completed to planned. */
+export function toggleActivityStep(db: BhqDb, activityId: string, stepId: string, tracker = saveTracker): Promise<Activity> {
+  const tb = t(db);
+  return tracker.track(db.transaction('rw', tb.activities, async () => {
+    const cur = await tb.activities.get(activityId);
+    if (!cur) throw new ValidationError('Activity not found');
+    const steps = (cur.steps ?? []).map((s) => (s.id === stepId ? { ...s, done: !s.done } : s));
+    const allDone = steps.length > 0 && steps.every((s) => s.done);
+    const ts = nowIso();
+    const status: ActivityStatus = allDone ? 'completed' : cur.status === 'completed' ? 'planned' : cur.status;
+    const next: Activity = { ...cur, steps, status, completedAt: status === 'completed' ? (cur.completedAt ?? ts) : null, updatedAt: ts };
+    await tb.activities.put(next);
+    return next;
+  }));
+}
+
+/** Append a checklist step to an existing activity. */
+export function addActivityStep(db: BhqDb, activityId: string, title: string, tracker = saveTracker): Promise<Activity> {
+  const tb = t(db);
+  return tracker.track(db.transaction('rw', tb.activities, async () => {
+    const cur = await tb.activities.get(activityId);
+    if (!cur) throw new ValidationError('Activity not found');
+    const clean = checkName(title, 'Step');
+    const steps = sanitizeSteps([...(cur.steps ?? []), { id: newId(), title: clean, done: false }])!;
+    const ts = nowIso();
+    const status: ActivityStatus = cur.status === 'completed' ? 'planned' : cur.status;
+    const next: Activity = { ...cur, steps, status, completedAt: null, updatedAt: ts };
+    await tb.activities.put(next);
+    return next;
+  }));
+}
+
+/** Remove a checklist step from an existing activity. */
+export function removeActivityStep(db: BhqDb, activityId: string, stepId: string, tracker = saveTracker): Promise<Activity> {
+  const tb = t(db);
+  return tracker.track(db.transaction('rw', tb.activities, async () => {
+    const cur = await tb.activities.get(activityId);
+    if (!cur) throw new ValidationError('Activity not found');
+    const steps = (cur.steps ?? []).filter((s) => s.id !== stepId);
+    const ts = nowIso();
+    const allDone = steps.length > 0 && steps.every((s) => s.done);
+    const status: ActivityStatus = allDone ? 'completed' : cur.status;
+    const next: Activity = { ...cur, steps, status, completedAt: status === 'completed' ? (cur.completedAt ?? ts) : null, updatedAt: ts };
+    await tb.activities.put(next);
+    return next;
   }));
 }

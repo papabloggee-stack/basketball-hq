@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useContext, useState } from 'react';
-import { compareTrend, filterRows, formatAgg, groupBy, isSmallSample, periodRange, previousPeriodAnchor, summarize, type Period } from '../domain/stats';
+import { collectFormShootingIds, compareTrend, filterForShotTypeStats, filterRows, formatAgg, groupBy, isSmallSample, periodRange, previousPeriodAnchor, summarize, type Period } from '../domain/stats';
 import type { ShotEntry, ShotLocation, ShotType } from '../domain/types';
 import { getSettings } from '../db/repo/settings';
 import { DEFAULT_SETTINGS } from '../domain/types';
@@ -11,6 +11,8 @@ import { CalendarDays, Info } from './icons';
 import { StatCard } from './StatCard';
 import { fmtVolume, summarizeLifts, type LiftSet } from '../domain/lifts';
 import { CategoryIcon } from './categoryIcons';
+import { workoutTables } from '../db/repo/workouts';
+import type { DrillEntry, Workout } from '../domain/workouts';
 
 export function StatsScreen(props: { date: string; setDate: (d: string) => void }) {
   const db = useDb();
@@ -26,6 +28,9 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
   const locations = useLiveQuery(() => db.shotLocations.toArray(), []) as ShotLocation[] | undefined;
   const types = useLiveQuery(() => db.shotTypes.toArray(), []) as ShotType[] | undefined;
   const lifts = useLiveQuery(() => db.liftSets.where('date').between(from, to, true, true).toArray(), [from, to], [] as LiftSet[]);
+  const tb = workoutTables(db);
+  const drillEntries = useLiveQuery(() => tb.entries.toArray(), [], [] as DrillEntry[]);
+  const workouts = useLiveQuery(() => tb.workouts.toArray(), [], [] as Workout[]);
   const gym = summarizeLifts(lifts, from, to);
   const th = settings.smallSampleThreshold;
   const cur = summarize(rows, 'practice', from, to);
@@ -33,7 +38,9 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
   const tr = (a: keyof typeof cur) => compareTrend(cur[a] as never, prev[a] as never, settings.trendMinAttempts);
   const inPeriod = filterRows(rows, { context: 'practice', from, to });
   const byLoc = [...groupBy(inPeriod, (r) => r.locationId)].sort((a, b) => b[1].attempts - a[1].attempts);
-  const byType = [...groupBy(inPeriod, (r) => r.shotTypeId)].sort((a, b) => b[1].attempts - a[1].attempts);
+  const formIds = collectFormShootingIds(drillEntries, workouts);
+  const typeRows = filterForShotTypeStats(inPeriod, formIds.drillEntryIds, formIds.workoutIds);
+  const byType = [...groupBy(typeRows, (r) => r.shotTypeId)].sort((a, b) => b[1].attempts - a[1].attempts);
   const name = (list: { id: string; name: string }[], id: string, what: string) => (id === '(none)' ? 'Not specified' : (list.find((x) => x.id === id)?.name ?? `Unknown ${what}`));
 
   return (
@@ -83,6 +90,7 @@ export function StatsScreen(props: { date: string; setDate: (d: string) => void 
       <h2>By spot</h2>
       <Table rows={locations ? byLoc.map(([id, a]) => ({ id, name: name(locations, id, 'spot'), agg: a })) : null} th={th} testId="by-location" />
       <h2>By shot type</h2>
+      <p className="muted stats-note">Excludes free throws and form shooting.</p>
       <Table rows={types ? byType.map(([id, a]) => ({ id, name: name(types, id, 'shot type'), agg: a })) : null} th={th} testId="by-type" />
       {gym.sets > 0 && (
         <section className="gym-stats" aria-labelledby="gym-h" data-testid="gym-stats">

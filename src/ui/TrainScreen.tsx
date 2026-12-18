@@ -3,18 +3,18 @@ import { useState } from 'react';
 import { todayLocal } from '../domain/dates';
 import { CATEGORY_LABEL, SHOT_CATEGORIES, type ShotCategory } from '../domain/types';
 import {
-  DRILL_KINDS, DRILL_KIND_LABEL, STAT_FIELDS, STAT_LABEL, WORKOUT_CATEGORIES, WORKOUT_CATEGORY_LABEL, estimateMinutes, groupOf, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm,
-  type Drill, type DrillKind, type StatField, type WorkoutCategory, type WorkoutTemplate,
+  DRILL_TYPE_CHOICES, DRILL_TYPE_LABEL, STAT_FIELDS, STAT_LABEL, WORKOUT_CATEGORIES, WORKOUT_CATEGORY_LABEL, estimateMinutes, groupOf, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm,
+  type Activity, type Drill, type DrillTypeChoice, type StatField, type WorkoutCategory, type WorkoutTemplate,
 } from '../domain/workouts';
 import { CategoryChip, CategoryIcon, CategoryTile } from './categoryIcons';
 import { DrillEditor } from './DrillEditor';
 import { friendlyMessage } from '../db/errors';
-import { addDrill, createTemplate, duplicateTemplate, setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables } from '../db/repo/workouts';
+import { addDrill, createTemplate, deleteDrillPermanently, duplicateTemplate, setActivityDeleted, setActivityStatus, setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
 import { Confirm, EmptyState, Sheet, Toast } from './kit';
-import { useTodayWorkouts } from './homeData';
-import { WorkoutInstance } from './ScheduleScreen';
-import { CalendarPlus, Clock, Copy, Ellipsis, Pencil, Plus, Target, Trash2 } from './icons';
+import { useTodayActivities } from './homeData';
+import { ActivityChecklist, ActivityEditSheet, AddSheet, WorkoutInstance } from './ScheduleScreen';
+import { CalendarPlus, Check, ChevronDown, Clock, Copy, Ellipsis, Minus, Pencil, Plus, Trash2 } from './icons';
 import { AddToScheduleSheet } from './AddToSchedule';
 
 type Section = 'today' | 'workouts' | 'drills';
@@ -34,29 +34,153 @@ export function TrainScreen(props: { go: (route: string) => void; section: Secti
   );
 }
 
+/** Session memory for expand/collapse state on Train > Today (persists across tab switches during this session). */
+const todayOpenMemory = new Map<string, boolean>();
+
+function fmtDur(min: number | null): string {
+  if (!min) return '';
+  if (min >= 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} m` : ''}`;
+  return `${min} min`;
+}
+
 function TodayTrain(props: { go: (r: string) => void }) {
-  const today = useTodayWorkouts();
+  const db = useDb();
   const d = todayLocal();
+  const items = useTodayActivities(d);
+  const [, bump] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [editAct, setEditAct] = useState<Activity | null>(null);
+  const [delAct, setDelAct] = useState<Activity | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const label = new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase();
+  const workoutCount = items?.filter((x) => x.workout).length ?? 0;
+
+  const isWorkoutOpen = (id: string) => {
+    const saved = todayOpenMemory.get(`w:${id}`);
+    return saved !== undefined ? saved : workoutCount <= 1;
+  };
+  const toggleWorkout = (id: string) => {
+    todayOpenMemory.set(`w:${id}`, !isWorkoutOpen(id));
+    bump((n) => n + 1);
+  };
+  const isActOpen = (id: string) => todayOpenMemory.get(`a:${id}`) ?? false;
+  const toggleAct = (id: string) => {
+    todayOpenMemory.set(`a:${id}`, !isActOpen(id));
+    bump((n) => n + 1);
+  };
+
   return (
     <>
-      <div className="section-head"><span className="overline accent">Today · {label}</span></div>
-      {today && today.length === 0 && (
-        <EmptyState title="No workout today" body="Pick a saved workout and add it to today, or log a quick shot set." testId="today-empty">
+      <div className="section-head">
+        <span className="overline accent">Today · {label}</span>
+        <button type="button" className="btn secondary sm" onClick={() => setAdding(true)} data-testid="today-add"><Plus size={18} aria-hidden="true" /> Add</button>
+      </div>
+      {items && items.length === 0 && (
+        <EmptyState title="Nothing scheduled today" body="Pick a saved workout, add a custom activity, or log a quick shot set." testId="today-empty">
           <div className="btn-row">
             <button type="button" className="btn primary" onClick={() => props.go('/train/workouts')}><CalendarPlus size={20} aria-hidden="true" /> Add a workout</button>
-            <button type="button" className="btn secondary" onClick={() => props.go('/track')}><Target size={20} aria-hidden="true" /> Quick shot set</button>
+            <button type="button" className="btn secondary" onClick={() => setAdding(true)}><Plus size={20} aria-hidden="true" /> Add activity</button>
           </div>
         </EmptyState>
       )}
-      {today?.map((w) => (
-        <div key={w.workout.id} className="card wcard" data-testid="today-workout">
-          <div className="card-head"><span className="head-with-icon"><CategoryTile category={w.category} size="sm" testId="today-cat" /><h3>{w.workout.title}</h3></span><span className="meta">{w.doneTop} of {w.topLevel.length} drills</span></div>
-          <div className="progress"><i style={{ width: `${w.topLevel.length ? (w.doneTop / w.topLevel.length) * 100 : 0}%` }} /></div>
-          <WorkoutInstance workoutId={w.workout.id} go={props.go} />
-        </div>
-      ))}
+      {items?.map((item) => {
+        if (item.workout) {
+          const w = item.workout;
+          const open = isWorkoutOpen(w.workout.id);
+          const timeMeta = [
+            item.activity.plannedStartMin !== null ? minutesToHhmm(item.activity.plannedStartMin) : null,
+            fmtDur(item.activity.plannedDurationMin) || null,
+            `${w.doneTop} of ${w.topLevel.length} drills`,
+          ].filter(Boolean).join(' · ');
+          return (
+            <div key={w.workout.id} className="card wcard" data-testid="today-workout">
+              <div className="card-head today-whead">
+                <button type="button" className="today-head-main" onClick={() => toggleWorkout(w.workout.id)} aria-expanded={open} aria-label={open ? `Hide drills for ${w.workout.title}` : `Show drills for ${w.workout.title}`}>
+                  <CategoryTile category={w.category} size="sm" testId="today-cat" />
+                  <span className="today-head-text">
+                    <h3>{w.workout.title}</h3>
+                    <small className="meta">{timeMeta}</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn today-chev"
+                  aria-expanded={open}
+                  aria-label={open ? 'Hide drills' : 'Show drills'}
+                  onClick={() => toggleWorkout(w.workout.id)}
+                  data-testid="today-workout-toggle"
+                >
+                  <ChevronDown size={22} className={`chev ${open ? 'up' : ''}`} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="progress"><i style={{ width: `${w.topLevel.length ? (w.doneTop / w.topLevel.length) * 100 : 0}%` }} /></div>
+              {open && <WorkoutInstance workoutId={w.workout.id} go={props.go} />}
+            </div>
+          );
+        }
+        const a = item.activity;
+        const open = isActOpen(a.id);
+        const steps = a.steps ?? [];
+        const doneSteps = steps.filter((s) => s.done).length;
+        const partial = a.status === 'planned' && doneSteps > 0 && doneSteps < steps.length;
+        const subParts = [
+          a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : null,
+          fmtDur(a.plannedDurationMin) || null,
+          steps.length ? `${doneSteps}/${steps.length} steps` : (a.status === 'completed' ? 'Completed' : a.status === 'skipped' ? 'Skipped' : 'Planned'),
+        ].filter(Boolean).join(' · ');
+        return (
+          <div key={a.id} className={`card act cat-other ${a.status}`} data-testid="today-activity">
+            <div className="act-head">
+              <button
+                type="button"
+                className={`cbox ${a.status === 'completed' ? 'done' : partial ? 'partial' : ''}`}
+                role="checkbox"
+                aria-checked={a.status === 'completed' ? 'true' : partial ? 'mixed' : 'false'}
+                aria-label={`Mark ${a.title} done`}
+                onClick={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')}
+                data-testid="today-activity-check"
+              >
+                <i>{a.status === 'completed' ? <Check size={18} /> : partial ? <Minus size={18} /> : null}</i>
+              </button>
+              <button type="button" className="today-head-main" onClick={() => toggleAct(a.id)} aria-expanded={open} aria-label={open ? `Hide ${a.title}` : `Show ${a.title}`}>
+                <span className="today-head-text">
+                  <h3>{a.title}</h3>
+                  <small className={partial ? 'accent' : 'meta'}>{subParts}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn today-chev"
+                aria-expanded={open}
+                aria-label={open ? 'Hide steps' : 'Show steps'}
+                onClick={() => toggleAct(a.id)}
+                data-testid="today-activity-toggle"
+              >
+                <ChevronDown size={22} className={`chev ${open ? 'up' : ''}`} aria-hidden="true" />
+              </button>
+            </div>
+            {open && (
+              <>
+                {a.notes && <p className="muted act-notes">{a.notes}</p>}
+                <ActivityChecklist activity={a} />
+                <div className="row-actions">
+                  <button type="button" className="secondary sm" onClick={() => setEditAct(a)} data-testid="today-activity-edit">Edit</button>
+                  <button type="button" className="ghost sm danger-text" onClick={() => setDelAct(a)} data-testid="today-activity-del">Remove</button>
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })}
       <button type="button" className="btn ghost wide" onClick={() => props.go('/track')} data-testid="open-quick">Quick shot set (not in a workout)</button>
+      {adding && <AddSheet date={d} onClose={() => setAdding(false)} go={props.go} />}
+      {editAct && <ActivityEditSheet a={editAct} onClose={() => setEditAct(null)} />}
+      {delAct && (
+        <Confirm title={`Remove “${delAct.title}”?`} body="It disappears from today. You can undo right after." action="Remove"
+          onCancel={() => setDelAct(null)}
+          onConfirm={async () => { const a = delAct; setDelAct(null); await setActivityDeleted(db, a.id, true); setToast({ text: `Removed “${a.title}”`, undo: () => void setActivityDeleted(db, a.id, false) }); }} />
+      )}
+      {toast && <Toast text={toast.text} actionLabel={toast.undo ? 'Undo' : undefined} onAction={() => { toast.undo?.(); setToast(null); }} />}
     </>
   );
 }
@@ -164,11 +288,11 @@ export function StatFieldPicker(props: { value: StatField[]; onChange: (v: StatF
   );
 }
 
-export function CategorySelect(props: { value: ShotCategory | null; onChange: (c: ShotCategory | null) => void; testId?: string }) {
+export function CategorySelect(props: { value: ShotCategory | null; onChange: (c: ShotCategory | null) => void; testId?: string; shootingOnly?: boolean }) {
   return (
     <select value={props.value ?? ''} onChange={(e) => props.onChange((e.target.value || null) as ShotCategory | null)} aria-label="Shooting category" data-testid={props.testId}>
-      <option value="">No shooting (check-off)</option>
-      {SHOT_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
+      {!props.shootingOnly && <option value="">No shooting (check-off)</option>}
+      {SHOT_CATEGORIES.filter((c) => !props.shootingOnly || c !== 'finishing').map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
     </select>
   );
 }
@@ -178,25 +302,41 @@ function DrillLibrary() {
   const tb = workoutTables(db);
   const drills = useLiveQuery(() => tb.drills.orderBy('name').toArray(), [], [] as Drill[]);
   const [name, setName] = useState('');
-  const [cat, setCat] = useState<ShotCategory | null>('three');
-  const [kind, setKind] = useState<DrillKind>('shooting');
+  const [cat, setCat] = useState<ShotCategory>('three');
+  const [drillType, setDrillType] = useState<DrillTypeChoice>('shooting');
   const [err, setErr] = useState<string | null>(null);
   const [edit, setEdit] = useState<Drill | null>(null);
+  const [confirmDel, setConfirmDel] = useState<Drill | null>(null);
   const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); } catch (e) { setErr(friendlyMessage(e)); } };
+  const subtitle = (d: Drill) => {
+    const k = kindOf(d);
+    if (k === 'lift') return `Gym lift · ${liftTargetText(d.lift)}`;
+    if (d.category) return `${CATEGORY_LABEL[d.category]} · set of ${d.setSize}`;
+    const g = groupOf(d);
+    const label = g === 'handling' ? 'Dribbling' : g === 'finishing' ? 'Finishing' : 'Check-off';
+    return d.targetMinutes ? `${label} · ${d.targetMinutes} min` : label;
+  };
   return (
     <>
       <div className="card">
         <h2>New drill</h2>
         <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. One-dribble pull-ups" data-testid="new-drill-name" /></label>
-        <div className="seg kind-seg" role="radiogroup" aria-label="Drill type">
-          {DRILL_KINDS.map((k) => <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); if (k === 'shooting' && !cat) setCat('three'); }} data-testid={`new-drill-kind-${k}`}>{DRILL_KIND_LABEL[k]}</button>)}
+        <div className="seg kind-seg kind-seg-4" role="radiogroup" aria-label="Drill type">
+          {DRILL_TYPE_CHOICES.map((t) => (
+            <button key={t} type="button" role="radio" aria-checked={drillType === t} className={drillType === t ? 'on' : ''} onClick={() => setDrillType(t)} data-testid={`new-drill-kind-${t}`}>
+              {DRILL_TYPE_LABEL[t]}
+            </button>
+          ))}
         </div>
-        {kind === 'shooting' && <label className="field"><span>Shooting</span><CategorySelect value={cat} onChange={(c) => { setCat(c); if (!c) setKind('skill'); }} /></label>}
-        {kind === 'lift' && <p className="meta">Starts as 3 × 8. Tap Edit after adding to set reps, weight and rest.</p>}
+        {drillType === 'shooting' && <label className="field"><span>Shooting</span><CategorySelect shootingOnly value={cat} onChange={(c) => c && setCat(c)} /></label>}
+        {drillType === 'dribbling' && <p className="meta">Check-off / timed dribbling drill. Tap Edit after adding to set minutes or notes.</p>}
+        {drillType === 'finishing' && <p className="meta">Tracks makes &amp; attempts (Finishing). Tap Edit after adding to change set size.</p>}
+        {drillType === 'lift' && <p className="meta">Starts as 3 × 8. Tap Edit after adding to set reps, weight and rest.</p>}
         <button type="button" className="btn primary wide" onClick={() => run(async () => {
-          if (kind === 'lift') await addDrill(db, { name, category: null, kind: 'lift', group: 'gym', lift: { sets: 3, reps: '8', weightKg: null, restSec: 90 } });
-          else if (kind === 'skill') await addDrill(db, { name, category: null, kind: 'skill' });
-          else await addDrill(db, { name, category: cat, kind: 'shooting' });
+          if (drillType === 'lift') await addDrill(db, { name, category: null, kind: 'lift', group: 'gym', lift: { sets: 3, reps: '8', weightKg: null, restSec: 90 } });
+          else if (drillType === 'dribbling') await addDrill(db, { name, category: null, kind: 'skill', group: 'handling' });
+          else if (drillType === 'finishing') await addDrill(db, { name, category: 'finishing', kind: 'shooting', group: 'finishing' });
+          else await addDrill(db, { name, category: cat, kind: 'shooting', group: 'shooting' });
           setName('');
         })} data-testid="new-drill-save">Add drill</button>
         {err && <p className="error" role="alert">{err}</p>}
@@ -206,15 +346,25 @@ function DrillLibrary() {
         {drills.map((d) => (
           <li key={d.id} className={`card drill-item ${d.deletedAt ? 'archived' : ''}`} data-testid="drill-item">
             <CategoryTile category={groupOf(d)} size="sm" testId="drill-cat" />
-            <div className="grow"><b>{d.name}</b><div className="muted">{kindOf(d) === 'lift' ? `Gym lift · ${liftTargetText(d.lift)}` : d.category ? `${CATEGORY_LABEL[d.category]} · set of ${d.setSize}` : d.targetMinutes ? `Timed · ${d.targetMinutes} min` : 'Check-off'}{d.statFields?.length ? ` · ${d.statFields.map((f) => STAT_LABEL[f]).join(', ')}` : ''}</div></div>
+            <div className="grow"><b>{d.name}</b><div className="muted">{subtitle(d)}{d.statFields?.length ? ` · ${d.statFields.map((f) => STAT_LABEL[f]).join(', ')}` : ''}</div></div>
             <div className="row-actions">
               <button type="button" className="btn secondary" onClick={() => setEdit(d)} data-testid="edit-drill">Edit</button>
-              <button type="button" className="btn ghost" onClick={() => run(() => setDrillDeleted(db, d.id, !d.deletedAt))}>{d.deletedAt ? 'Restore' : 'Archive'}</button>
+              <button type="button" className="btn ghost" onClick={() => run(() => setDrillDeleted(db, d.id, !d.deletedAt))} data-testid="archive-drill">{d.deletedAt ? 'Restore' : 'Archive'}</button>
+              <button type="button" className="btn ghost danger-text" onClick={() => setConfirmDel(d)} data-testid="delete-drill">Delete</button>
             </div>
           </li>
         ))}
       </ul>
       {edit && <DrillEditSheet drill={edit} onClose={() => setEdit(null)} save={(patch) => updateDrill(db, edit.id, patch)} />}
+      {confirmDel && (
+        <Confirm
+          title="Delete this drill permanently?"
+          body={`“${confirmDel.name}” will be removed from your drill library. Past workouts, scheduled days and logged results that used it stay intact.`}
+          action="Delete permanently"
+          onCancel={() => setConfirmDel(null)}
+          onConfirm={() => run(async () => { const d = confirmDel; setConfirmDel(null); await deleteDrillPermanently(db, d.id); })}
+        />
+      )}
     </>
   );
 }

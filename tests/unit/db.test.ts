@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addShot, restoreShot, revertLastEdit, shotsInRange, softDeleteShot, updateShot } from '../../src/db/repo/shots';
 import { addLocation, seedDefaults, setVocabArchived, updateVocab } from '../../src/db/repo/vocab';
 import { getSettings } from '../../src/db/repo/settings';
-import { LOCATION_SEEDS, SHOT_TYPE_SEEDS } from '../../src/db/seeds';
+import { LOCATION_SEEDS, SEED_VERSION, SHOT_TYPE_SEEDS } from '../../src/db/seeds';
 import { createSaveTracker, type SaveState } from '../../src/db/saveTracker';
 import { classifyError } from '../../src/db/errors';
 import { freshDb } from './helpers';
@@ -85,7 +85,7 @@ describe('seeding (APEX defaults, editable)', () => {
     expect(await seedDefaults(db)).toBe(false);
     expect((await db.shotLocations.get('sys-loc-3-left-corner'))!.name).toBe('My corner');
     expect((await db.shotTypes.get('sys-type-dunk'))!.deletedAt).not.toBeNull();
-    expect((await getSettings(db)).seedVersion).toBe(1);
+    expect((await getSettings(db)).seedVersion).toBe(SEED_VERSION);
   });
   it('orientation: right corner is on screen-right (x > 50), hoop at top (corners near y=0)', () => {
     const rc = LOCATION_SEEDS.find((l) => l.id === 'sys-loc-3-right-corner')!;

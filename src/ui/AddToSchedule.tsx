@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { addDays, todayLocal, weekStartOf, isoWeekNumber } from '../domain/dates';
-import { clockRange, estimateMinutes, findOverlaps, hhmmToMinutes, minutesToHhmm, type Activity, type WorkoutTemplate } from '../domain/workouts';
+import { clockRange, estimateMinutes, findOverlaps, hhmmToMinutes, minutesToHhmm, parseTime24, type Activity, type WorkoutTemplate } from '../domain/workouts';
 import { friendlyMessage } from '../db/errors';
 import { scheduleTemplate, workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
@@ -11,24 +11,37 @@ import { Sheet } from './kit';
 const DOW = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const fmt = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', o);
 
-/** "Add to schedule" sheet (DESIGN-SPEC §9.17): week strip, start time, duration, soft overlap warning with "Add anyway". */
+/** "Add to schedule" sheet (DESIGN-SPEC §9.17): week strip, 24h start time, duration, soft overlap warning with "Add anyway". */
 export function AddToScheduleSheet(props: { template: WorkoutTemplate; initialDate?: string; onClose: () => void; onDone: (r: { date: string; start: number | null }) => void }) {
   const db = useDb();
   const [date, setDate] = useState(props.initialDate ?? todayLocal());
   const est = props.template.targetMinutes || estimateMinutes(props.template.nodes) || 60;
   const [dur, setDur] = useState(est);
   const [start, setStart] = useState<number | null>(null); // null = not chosen yet -> next free slot
+  const [timeDraft, setTimeDraft] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const ws = weekStartOf(date);
   const dayActs = useLiveQuery(() => workoutTables(db).activities.where('date').equals(date).filter((a) => !a.deletedAt).toArray(), [date], [] as Activity[]);
   const lastEnd = dayActs.reduce((m, a) => (a.plannedStartMin !== null ? Math.max(m, a.plannedStartMin + (a.plannedDurationMin ?? 0)) : m), -1);
   const startMin = start ?? (lastEnd >= 0 ? Math.min(lastEnd, 23 * 60 + 45) : 16 * 60);
+  const timeValue = timeDraft ?? minutesToHhmm(startMin);
   const overlaps = findOverlaps(dayActs, startMin, dur);
   const dateLabel = fmt(date, { weekday: 'short', day: 'numeric', month: 'short' });
   const step = (v: number, d: number, min: number, max: number) => Math.min(max, Math.max(min, v + d));
+  const bumpStart = (delta: number) => {
+    const next = step(startMin, delta, 0, 1425);
+    setStart(next);
+    setTimeDraft(minutesToHhmm(next));
+    setErr(null);
+  };
   const add = async () => {
     setErr(null);
-    try { await scheduleTemplate(db, { templateId: props.template.id, date, plannedStartMin: startMin, plannedDurationMin: dur }); props.onDone({ date, start: startMin }); } catch (e) { setErr(friendlyMessage(e)); }
+    const parsed = parseTime24(timeValue);
+    if (!parsed.ok || parsed.minutes === null) {
+      setErr('Enter start time in 24-hour format (00:00–23:59), e.g. 18:30.');
+      return;
+    }
+    try { await scheduleTemplate(db, { templateId: props.template.id, date, plannedStartMin: parsed.minutes, plannedDurationMin: dur }); props.onDone({ date, start: parsed.minutes }); } catch (e) { setErr(friendlyMessage(e)); }
   };
   return (
     <Sheet title="Add to schedule" onClose={props.onClose} testId="schedule-sheet">
@@ -46,11 +59,34 @@ export function AddToScheduleSheet(props: { template: WorkoutTemplate; initialDa
       </div>
       <input type="date" className="sr-only" tabIndex={-1} aria-hidden="true" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} data-testid="sched-date" />
       <div className="row2">
-        <div className="field"><span>Start time</span>
+        <div className="field"><span>Start time (24h)</span>
           <div className="stepper wide2">
-            <button type="button" aria-label="Earlier by 15 minutes" onClick={() => { setStart(step(startMin, -15, 0, 1425)); }}><Minus size={20} /></button>
-            <span className="stepval num timebox">{minutesToHhmm(startMin)}<input type="time" aria-label="Start time" value={minutesToHhmm(startMin)} onChange={(e) => { const m = hhmmToMinutes(e.target.value); if (m !== null) { setStart(m); } }} data-testid="sched-time" /></span>
-            <button type="button" aria-label="Later by 15 minutes" onClick={() => { setStart(step(startMin, 15, 0, 1425)); }}><Plus size={20} /></button>
+            <button type="button" aria-label="Earlier by 15 minutes" onClick={() => bumpStart(-15)}><Minus size={20} /></button>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={5}
+              className="time-input-24 num"
+              aria-label="Start time"
+              placeholder="18:30"
+              value={timeValue}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/[^0-9:]/g, '').slice(0, 5);
+                setTimeDraft(raw);
+                const m = hhmmToMinutes(raw);
+                if (m !== null) { setStart(m); setErr(null); }
+              }}
+              onBlur={() => {
+                const parsed = parseTime24(timeValue);
+                if (parsed.ok && parsed.minutes !== null) {
+                  setStart(parsed.minutes);
+                  setTimeDraft(parsed.formatted);
+                }
+              }}
+              data-testid="sched-time"
+            />
+            <button type="button" aria-label="Later by 15 minutes" onClick={() => bumpStart(15)}><Plus size={20} /></button>
           </div></div>
         <div className="field"><span>Duration · from estimate</span>
           <div className="stepper wide2">

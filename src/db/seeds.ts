@@ -10,7 +10,7 @@
  */
 import type { ShotCategory } from '../domain/types';
 
-export const SEED_VERSION = 1;
+export const SEED_VERSION = 2;
 
 export interface LocationSeed {
   id: string;
@@ -45,6 +45,7 @@ export const SHOT_TYPE_SEEDS: { id: string; name: string }[] = [
   { id: 'sys-type-catch-shoot', name: 'Catch-and-shoot' },
   { id: 'sys-type-pull-up', name: 'Off the dribble (pull-up)' },
   { id: 'sys-type-off-movement', name: 'Off movement / screen' },
+  { id: 'sys-type-stationary', name: 'Stationary' },
   { id: 'sys-type-layup-right', name: 'Right-hand layup' },
   { id: 'sys-type-layup-left', name: 'Left-hand layup' },
   { id: 'sys-type-reverse', name: 'Reverse layup' },
@@ -56,5 +57,5 @@ export const SHOT_TYPE_SEEDS: { id: string; name: string }[] = [
 ];
 
 /** Which shot types make sense for a category (UI filtering only; all remain selectable). */
-export const JUMP_SHOT_TYPES = ['sys-type-catch-shoot', 'sys-type-pull-up', 'sys-type-off-movement'];
+export const JUMP_SHOT_TYPES = ['sys-type-catch-shoot', 'sys-type-pull-up', 'sys-type-off-movement', 'sys-type-stationary'];
 export const FINISH_TYPES = ['sys-type-layup-right', 'sys-type-layup-left', 'sys-type-reverse', 'sys-type-floater', 'sys-type-power', 'sys-type-euro', 'sys-type-dunk'];

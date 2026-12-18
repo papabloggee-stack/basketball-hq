@@ -1,21 +1,22 @@
+import { newId } from '../domain/ids';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { addDays, isoWeekNumber, todayLocal, weekStartOf } from '../domain/dates';
 import { CATEGORY_LABEL, type ShotEntry } from '../domain/types';
-import { STAT_LABEL, clockRange, derivedCompletion, findOverlaps, groupOf, hhmmToMinutes, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm, orderTree, validateStatValue, type Activity, type DrillEntry, type StatField, type Workout, type WorkoutTemplate } from '../domain/workouts';
+import { STAT_LABEL, clockRange, derivedCompletion, findOverlaps, groupOf, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm, orderTree, parseTime24, validateStatValue, type Activity, type ActivityStep, type DrillEntry, type StatField, type Workout, type WorkoutTemplate } from '../domain/workouts';
 import { countsAsDone, setsText, type LiftSet } from '../domain/lifts';
 import { CategoryIcon, CategoryTile } from './categoryIcons';
 import { aggregate } from '../domain/stats';
 import { friendlyMessage } from '../db/errors';
 import { softDeleteShot, updateShot, restoreShot } from '../db/repo/shots';
 import {
-  addActivity, addDrillEntry, moveDrillEntry, setActivityDeleted, setActivityStatus, setDrillCompleted,
+  addActivity, addActivityStep, addDrillEntry, moveDrillEntry, removeActivityStep, setActivityDeleted, setActivityStatus, setDrillCompleted, toggleActivityStep,
   setDrillEntryDeleted, updateActivity, updateDrillEntry, workoutTables,
 } from '../db/repo/workouts';
 import { useDb } from './context';
-import { Confirm, EmptyState, Sheet, Toast } from './kit';
+import { Confirm, EmptyState, Sheet, TimeInput24, Toast } from './kit';
 import { NodeSheet } from './WorkoutBuilder';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Minus, Pencil, Plus, Target, Trash2, TriangleAlert } from './icons';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Minus, Pencil, Plus, Target, Trash2, TriangleAlert, X } from './icons';
 import { AddToScheduleSheet } from './AddToSchedule';
 import { Glyph } from './perf';
 import { spotState } from '../domain/court';
@@ -81,22 +82,38 @@ export function ScheduleScreen(props: { date: string; setDate: (d: string) => vo
   );
 }
 
-function AddSheet(props: { date: string; onClose: () => void; go: (r: string) => void }) {
+const QUICK_ACTIVITIES = ['Stretch', 'Study', 'Morning routine', 'Team practice'] as const;
+
+export function AddSheet(props: { date: string; onClose: () => void; go: (r: string) => void }) {
   const db = useDb();
   const templates = useLiveQuery(() => workoutTables(db).templates.orderBy('name').filter((t) => !t.deletedAt).toArray(), [], [] as WorkoutTemplate[]);
   const [pick, setPick] = useState<WorkoutTemplate | null>(null);
   const [title, setTitle] = useState('');
   const [time, setTime] = useState('');
   const [dur, setDur] = useState('');
+  const [steps, setSteps] = useState<ActivityStep[]>([]);
+  const [stepDraft, setStepDraft] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const dayActs = useLiveQuery(() => workoutTables(db).activities.where('date').equals(props.date).filter((a) => !a.deletedAt).toArray(), [props.date], [] as Activity[]);
-  const start = time ? hhmmToMinutes(time) : null;
+  const parsedTime = parseTime24(time);
+  const start = parsedTime.ok ? parsedTime.minutes : null;
   const d = dur.trim() && /^\d+$/.test(dur.trim()) ? Number(dur) : null;
   const overlaps = findOverlaps(dayActs, start, d);
+  const pushStep = () => {
+    const clean = stepDraft.trim();
+    if (!clean) return;
+    setSteps((prev) => [...prev, { id: newId(), title: clean, done: false }]);
+    setStepDraft('');
+  };
   const addAct = async () => {
     setErr(null);
+    if (!parsedTime.ok) { setErr(parsedTime.error); return; }
     if (dur.trim() && (d === null || d < 1 || d > 1440)) { setErr('Duration must be 1–1440 minutes.'); return; }
-    try { await addActivity(db, { title, typeId: 'custom', date: props.date, plannedStartMin: start, plannedDurationMin: d }); props.onClose(); } catch (e) { setErr(friendlyMessage(e)); }
+    const allSteps = stepDraft.trim() ? [...steps, { id: newId(), title: stepDraft.trim(), done: false }] : steps;
+    try {
+      await addActivity(db, { title, typeId: 'custom', date: props.date, plannedStartMin: start, plannedDurationMin: d, steps: allSteps });
+      props.onClose();
+    } catch (e) { setErr(friendlyMessage(e)); }
   };
   if (pick) return <AddToScheduleSheet template={pick} initialDate={props.date} onClose={props.onClose} onDone={() => props.onClose()} />;
   return (
@@ -109,15 +126,110 @@ function AddSheet(props: { date: string; onClose: () => void; go: (r: string) =>
         ))}
       </ul>
       <h3>Other activity</h3>
-      <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Team practice, school, rest…" data-testid="add-activity-title" /></label>
+      <div className="chips" aria-label="Quick activity ideas">
+        {QUICK_ACTIVITIES.map((q) => (
+          <button key={q} type="button" className={`chip ${title.trim().toLowerCase() === q.toLowerCase() ? 'on' : ''}`} onClick={() => setTitle(q)} data-testid={`quick-act-${q.toLowerCase().replace(/\s+/g, '-')}`}>{q}</button>
+        ))}
+      </div>
+      <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Stretch, Study, Morning routine, Team practice…" data-testid="add-activity-title" /></label>
       <div className="row2">
-        <label className="field"><span>Start (optional)</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} data-testid="add-activity-time" /></label>
-        <label className="field"><span>Minutes</span><input inputMode="numeric" value={dur} onChange={(e) => setDur(e.target.value)} data-testid="add-activity-duration" /></label>
+        <label className="field"><span>Start (24h, optional)</span><TimeInput24 value={time} onChange={setTime} placeholder="18:30" ariaLabel="Start time" testId="add-activity-time" /></label>
+        <label className="field"><span>Minutes</span><input inputMode="numeric" value={dur} onChange={(e) => setDur(e.target.value)} placeholder="30" data-testid="add-activity-duration" /></label>
+      </div>
+      <div className="field">
+        <span>Steps / checklist (optional)</span>
+        {steps.length > 0 && (
+          <ul className="plain step-draft-list" data-testid="add-activity-steps">
+            {steps.map((s) => (
+              <li key={s.id} className="step-draft-row">
+                <span>{s.title}</span>
+                <button type="button" className="icon-btn" aria-label={`Remove step ${s.title}`} onClick={() => setSteps((prev) => prev.filter((x) => x.id !== s.id))}><X size={18} aria-hidden="true" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="step-add-row">
+          <input
+            value={stepDraft}
+            onChange={(e) => setStepDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); pushStep(); } }}
+            placeholder="e.g. Hamstring stretch, Math review…"
+            data-testid="add-activity-step-input"
+          />
+          <button type="button" className="btn secondary sm" onClick={pushStep} data-testid="add-activity-step-btn"><Plus size={18} aria-hidden="true" /> Step</button>
+        </div>
       </div>
       {overlaps.length > 0 && <div className="overlap-note" role="status" data-testid="overlap-warning"><TriangleAlert size={20} aria-hidden="true" /><span>Overlaps {overlaps.map((o) => `${o.title} (${clockRange(o.plannedStartMin!, o.plannedDurationMin!)})`).join(', ')}</span></div>}
-      <button type="button" className="btn secondary wide" data-testid="add-activity-save" onClick={addAct}>{overlaps.length ? 'Add anyway' : 'Add activity'}</button>
-      {err && <p className="error" role="alert">{err}</p>}
+      <button type="button" className="btn primary wide" data-testid="add-activity-save" onClick={addAct}>{overlaps.length ? 'Add anyway' : 'Add activity'}</button>
+      {err && <p className="error" role="alert" data-testid="add-activity-error">{err}</p>}
     </Sheet>
+  );
+}
+
+/** Interactive checklist of steps inside a non-workout activity (Stretch, Study, Morning routine, etc.). */
+export function ActivityChecklist(props: { activity: Activity }) {
+  const db = useDb();
+  const [draft, setDraft] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const steps = props.activity.steps ?? [];
+  const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); } catch (e) { setErr(friendlyMessage(e)); } };
+  const add = () => {
+    const clean = draft.trim();
+    if (!clean) return;
+    void run(async () => { await addActivityStep(db, props.activity.id, clean); setDraft(''); });
+  };
+  return (
+    <div className="step-box" data-testid="activity-steps">
+      {err && <p className="error" role="alert">{err}</p>}
+      {steps.length > 0 ? (
+        <ul className="plain step-list">
+          {steps.map((s) => (
+            <li key={s.id} className={`step-row ${s.done ? 'done' : ''}`} data-testid="activity-step">
+              <button
+                type="button"
+                className={`cbox ${s.done ? 'done' : ''}`}
+                role="checkbox"
+                aria-checked={s.done}
+                aria-label={`Mark ${s.title} done`}
+                onClick={() => void run(() => toggleActivityStep(db, props.activity.id, s.id))}
+                data-testid="step-check"
+              >
+                <i>{s.done ? <Check size={18} /> : null}</i>
+              </button>
+              <button
+                type="button"
+                className="step-label"
+                onClick={() => void run(() => toggleActivityStep(db, props.activity.id, s.id))}
+              >
+                <span>{s.title}</span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Remove ${s.title}`}
+                onClick={() => void run(() => removeActivityStep(db, props.activity.id, s.id))}
+                data-testid="step-remove"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="meta">No steps yet. Add stretches, study tasks, or routine items below.</p>
+      )}
+      <div className="step-add-row">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+          placeholder="Add a step…"
+          aria-label={`Add a step to ${props.activity.title}`}
+          data-testid="inline-step-input"
+        />
+        <button type="button" className="btn secondary sm" onClick={add} data-testid="inline-step-add"><Plus size={18} aria-hidden="true" /> Add</button>
+      </div>
+    </div>
   );
 }
 
@@ -128,6 +240,8 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
   const [edit, setEdit] = useState(false);
   const [del, setDel] = useState(false);
   const isWorkout = !!a.workoutId;
+  const steps = a.steps ?? [];
+  const doneSteps = steps.filter((s) => s.done).length;
   const prog = useLiveQuery(async () => {
     if (!a.workoutId) return null;
     const es = (await workoutTables(db).entries.where('workoutId').equals(a.workoutId).toArray()).filter((e) => !e.deletedAt);
@@ -137,8 +251,18 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
     const done = top.filter((t) => { const k = es.filter((x) => x.parentId === t.id); return k.length ? k.every((x) => x.completed) : t.completed; }).length;
     return { done, total: top.length, agg: aggregate(sh), category: inferWorkoutCategory(w?.category, es) };
   }, [a.workoutId]);
-  const partial = a.status === 'planned' && !!prog && (prog.done > 0 || prog.agg.attempts > 0);
-  const status = a.status === 'completed' ? 'Completed' : a.status === 'skipped' ? 'Skipped' : partial ? `In progress${prog!.agg.attempts ? ` · ${Math.round((prog!.agg.makes / prog!.agg.attempts) * 100)}% · ${prog!.agg.makes}/${prog!.agg.attempts}` : ` · ${prog!.done} of ${prog!.total}`}` : 'Planned';
+  const partialWorkout = a.status === 'planned' && !!prog && (prog.done > 0 || prog.agg.attempts > 0);
+  const partialSteps = a.status === 'planned' && !isWorkout && doneSteps > 0 && doneSteps < steps.length;
+  const partial = partialWorkout || partialSteps;
+  const status = a.status === 'completed'
+    ? (steps.length ? `Completed · ${doneSteps}/${steps.length} steps` : 'Completed')
+    : a.status === 'skipped'
+      ? 'Skipped'
+      : partialWorkout
+        ? `In progress${prog!.agg.attempts ? ` · ${Math.round((prog!.agg.makes / prog!.agg.attempts) * 100)}% · ${prog!.agg.makes}/${prog!.agg.attempts}` : ` · ${prog!.done} of ${prog!.total}`}`
+        : steps.length
+          ? `${doneSteps} of ${steps.length} steps done`
+          : 'Planned';
   return (
     <li className={`card act ${a.status} ${isWorkout ? 'cat-basketball' : 'cat-other'}`} data-testid="activity">
       <div className="act-head">
@@ -149,16 +273,19 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
           <ChevronDown size={20} className={`chev ${open ? 'up' : ''}`} aria-hidden="true" />
         </button>
         <button type="button" className={`cbox ${a.status === 'completed' ? 'done' : partial ? 'partial' : ''}`} role="checkbox" aria-checked={a.status === 'completed' ? 'true' : partial ? 'mixed' : 'false'} aria-label={`Mark ${a.title} done`}
-          onClick={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')} data-testid="activity-check"><i>{a.status === 'completed' ? <Check size={18} /> : partial ? <Minus size={18} /> : null}</i></button>
+          onClick={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')} data-testid="activity-check">
+          <i>{a.status === 'completed' ? <Check size={18} /> : partial ? <Minus size={18} /> : null}</i>
+        </button>
       </div>
       {open && (
         <>
+          {a.notes && <p className="muted act-notes">{a.notes}</p>}
           <div className="row-actions">
             <button type="button" className="secondary" onClick={() => setEdit(true)} data-testid="activity-edit">Edit / move</button>
-            <button type="button" className="ghost" onClick={() => void setActivityStatus(db, a.id, a.status === 'skipped' ? 'planned' : 'skipped')}>{a.status === 'skipped' ? 'Un-skip' : 'Skip'}</button>
+            <button type="button" className="ghost" onClick={() => void setActivityStatus(db, a.id, a.status === 'skipped' ? 'planned' : 'skipped')}>{a.status === 'skipped' ? 'Unskip' : 'Skip'}</button>
             <button type="button" className="ghost danger-text" onClick={() => setDel(true)} data-testid="activity-delete">Remove</button>
           </div>
-          {a.workoutId && <WorkoutInstance workoutId={a.workoutId} go={props.go} />}
+          {a.workoutId ? <WorkoutInstance workoutId={a.workoutId} go={props.go} /> : <ActivityChecklist activity={a} />}
         </>
       )}
       {edit && <ActivityEditSheet a={a} onClose={() => setEdit(false)} />}
@@ -168,29 +295,60 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
   );
 }
 
-function ActivityEditSheet(props: { a: Activity; onClose: () => void }) {
+export function ActivityEditSheet(props: { a: Activity; onClose: () => void }) {
   const db = useDb();
   const [title, setTitle] = useState(props.a.title);
   const [date, setDate] = useState(props.a.date);
   const [time, setTime] = useState(props.a.plannedStartMin !== null ? minutesToHhmm(props.a.plannedStartMin) : '');
   const [dur, setDur] = useState(props.a.plannedDurationMin?.toString() ?? '');
   const [notes, setNotes] = useState(props.a.notes);
+  const [steps, setSteps] = useState<ActivityStep[]>(props.a.steps ?? []);
+  const [stepDraft, setStepDraft] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const pushStep = () => {
+    const clean = stepDraft.trim();
+    if (!clean) return;
+    setSteps((prev) => [...prev, { id: newId(), title: clean, done: false }]);
+    setStepDraft('');
+  };
   return (
     <Sheet title="Edit activity" onClose={props.onClose} testId="activity-sheet">
       <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} data-testid="act-title" /></label>
       <label className="field"><span>Date (moving a workout moves its logged shots too)</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="act-date" /></label>
       <div className="row2">
-        <label className="field"><span>Start</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        <label className="field"><span>Start (24h)</span><TimeInput24 value={time} onChange={setTime} placeholder="18:30" ariaLabel="Start time" testId="act-time" /></label>
         <label className="field"><span>Minutes</span><input inputMode="numeric" value={dur} onChange={(e) => setDur(e.target.value)} data-testid="act-dur" /></label>
       </div>
-      <label className="field"><span>Notes</span><input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+      <label className="field"><span>Notes</span><input value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="act-notes" /></label>
+      {!props.a.workoutId && (
+        <div className="field">
+          <span>Steps / checklist</span>
+          {steps.length > 0 && (
+            <ul className="plain step-draft-list">
+              {steps.map((s) => (
+                <li key={s.id} className="step-draft-row">
+                  <span>{s.title}</span>
+                  <button type="button" className="icon-btn" aria-label={`Remove step ${s.title}`} onClick={() => setSteps((prev) => prev.filter((x) => x.id !== s.id))}><X size={18} aria-hidden="true" /></button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="step-add-row">
+            <input value={stepDraft} onChange={(e) => setStepDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); pushStep(); } }} placeholder="Add a step…" data-testid="act-step-input" />
+            <button type="button" className="btn secondary sm" onClick={pushStep} data-testid="act-step-add"><Plus size={18} aria-hidden="true" /> Step</button>
+          </div>
+        </div>
+      )}
       {err && <p className="error" role="alert" data-testid="act-error">{err}</p>}
-      <button type="button" className="primary" data-testid="act-save" onClick={async () => {
+      <button type="button" className="primary wide" data-testid="act-save" onClick={async () => {
         setErr(null);
-        if (dur.trim() && !/^\d+$/.test(dur.trim())) { setErr('Duration must be a whole number of minutes.'); return; }
+        const parsed = parseTime24(time);
+        if (!parsed.ok) { setErr(parsed.error); return; }
+        const d = dur.trim() ? Number(dur) : null;
+        if (dur.trim() && (!/^\d+$/.test(dur.trim()) || d! < 1 || d! > 1440)) { setErr('Duration must be 1–1440 minutes.'); return; }
+        const finalSteps = !props.a.workoutId ? (stepDraft.trim() ? [...steps, { id: newId(), title: stepDraft.trim(), done: false }] : steps) : undefined;
         try {
-          await updateActivity(db, props.a.id, { title, date, notes, plannedStartMin: time ? hhmmToMinutes(time) : null, plannedDurationMin: dur.trim() ? Number(dur) : null });
+          await updateActivity(db, props.a.id, { title, date, plannedStartMin: parsed.minutes, plannedDurationMin: d, notes, ...(finalSteps !== undefined ? { steps: finalSteps } : {}) });
           props.onClose();
         } catch (e) { setErr(friendlyMessage(e)); }
       }}>Save</button>
@@ -243,14 +401,17 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
                   </small>
                   {e.notes && <small className="note-preview">{e.notes}</small>}
                 </button>
-                {kind !== 'lift' && e.defaultCategory && <button type="button" className="btn primary sm compact-track compact-only" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track-inline">Track</button>}
-                {kind === 'lift' && <button type="button" className="btn primary sm compact-track compact-only" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-track-lift-inline">Sets</button>}
+                {kind === 'lift' && doneSets.length > 0 && (
+                  <span className="res lift-res" data-testid="inst-lift-res"><b className="num">{doneSets.length} set{doneSets.length === 1 ? '' : 's'}</b><small className="num">{setsText(doneSets)}</small></span>
+                )}
+                {kind === 'lift' && (
+                  <button type="button" className="btn primary sm track-cta" onClick={() => props.go(`/track/${e.id}`)} data-testid={doneSets.length ? 'inst-track-lift-inline' : 'inst-log'}>Sets</button>
+                )}
+                {kind !== 'lift' && e.defaultCategory && (
+                  <ResultBlock agg={kids.length ? aggregate(shots.filter((s) => s.drillEntryId === e.id || kids.some((k) => k.id === s.drillEntryId))) : agg} category={e.defaultCategory}
+                    onLog={() => props.go(`/track/${e.id}`)} />
+                )}
                 <button type="button" className="icon-btn row-menu compact-only" aria-label={`More actions for ${e.name}`} onClick={() => setRowMenu(e.id)} data-testid="inst-menu"><Ellipsis size={22} aria-hidden="true" /></button>
-                {kind === 'lift' && (doneSets.length
-                  ? <span className="res lift-res" data-testid="inst-lift-res"><b className="num">{doneSets.length} set{doneSets.length === 1 ? '' : 's'}</b><small className="num">{setsText(doneSets)}</small></span>
-                  : <button type="button" className="btn outline sm" onClick={() => props.go(`/track/${e.id}`)} data-testid="inst-log"><Plus size={18} aria-hidden="true" /> Log</button>)}
-                <ResultBlock agg={kids.length ? aggregate(shots.filter((s) => s.drillEntryId === e.id || kids.some((k) => k.id === s.drillEntryId))) : agg} category={e.defaultCategory}
-                  onLog={e.defaultCategory ? () => props.go(`/track/${e.id}`) : undefined} />
               </div>
               {(e.statFields?.length ?? 0) > 0 && <StatInputs entry={e} />}
               <div className="row-actions desk-only">
@@ -364,12 +525,19 @@ function ShotRow(props: { r: ShotEntry; label: string; setErr: (s: string | null
 function ResultBlock(props: { agg: ReturnType<typeof aggregate>; category: DrillEntry['defaultCategory']; onLog?: () => void }) {
   const st = useSettings();
   if (!props.category) return null;
-  if (props.agg.attempts === 0) return props.onLog ? <button type="button" className="btn outline sm" onClick={props.onLog} data-testid="inst-log"><Plus size={18} aria-hidden="true" /> Log</button> : <span className="res nodata">—</span>;
+  if (props.agg.attempts === 0) {
+    return props.onLog
+      ? <button type="button" className="btn primary sm track-cta" onClick={props.onLog} data-testid="inst-log">Track</button>
+      : <span className="res nodata">—</span>;
+  }
   const s = spotState(props.category, props.agg, { smallSample: st.smallSampleThreshold, thresholds: st.perfThresholds });
   return (
-    <span className={`res st-${s}`} data-state={s}>
-      <b className="num">{s !== 'none' && s !== 'small' && <Glyph band={s} />}{Math.round((props.agg.pct ?? 0) * 100)}%</b>
-      <small className="num">{props.agg.makes}/{props.agg.attempts}</small>
-    </span>
+    <>
+      <span className={`res st-${s}`} data-state={s}>
+        <b className="num">{s !== 'none' && s !== 'small' && <Glyph band={s} />}{Math.round((props.agg.pct ?? 0) * 100)}%</b>
+        <small className="num">{props.agg.makes}/{props.agg.attempts}</small>
+      </span>
+      {props.onLog && <button type="button" className="btn primary sm track-cta compact-only" onClick={props.onLog} data-testid="inst-track-inline">Track</button>}
+    </>
   );
 }

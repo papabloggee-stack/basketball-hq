@@ -234,7 +234,7 @@
 
   button.btn:not(.icon-btn):not(.icon-sq), button.secondary:not(.btn):not(.sm), button.dashed, button.chip-btn { position: relative; z-index: 0; min-height: 48px; background: transparent !important; border-color: transparent !important; }
   button.btn:not(.icon-btn):not(.icon-sq)::before, button.secondary:not(.btn):not(.sm)::before, button.dashed::before, button.chip-btn::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 40px; margin-top: -20px; border-radius: var(--radius-md); background: var(--color-bg-raised); border: 1px solid var(--color-border-default); }
-  button.btn.primary::before, button.primary.btn::before { background: var(--color-accent); border-color: var(--color-accent); }
+  button.btn.primary:not(.icon-btn):not(.icon-sq)::before, button.primary.btn:not(.icon-btn):not(.icon-sq)::before { background: var(--color-accent); border-color: var(--color-accent); }
   button.btn.primary, button.primary.btn { color: var(--color-on-accent); }
   button.btn.ghost::before, button.ghost.btn::before { background: transparent; border-color: transparent; }
   button.dashed::before, button.btn.dashed::before { background: transparent; border: 1.5px dashed var(--color-border-default); }
@@ -324,4 +324,28 @@
 @media (max-width: 639px) {
   button.btn.primary:not(.icon-btn) { background: var(--color-accent) !important; border-color: var(--color-accent) !important; color: var(--color-on-accent) !important; }
   button.btn.primary:disabled { background: var(--color-bg-raised) !important; color: var(--color-text-disabled) !important; }
+}
+
+/* FSE-9 phone fixes (< 640px):
+   - Point 3: 2x2 drill-type grid + no "Ball handli…" cutoff on category labels
+   - Point 5c: clean Tracker header with zero Open/Contested overlap
+   - Point 6: crisp high-contrast merged Track/Sets button */
+@media (max-width: 639px) {
+  .kind-seg-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
+  .cat-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .cat-picker button { white-space: normal; text-align: center; padding: 0 10px; line-height: 1.2; }
+  .cat-mini { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .cat-mini button { min-height: 48px; flex-direction: row; gap: 6px; padding: 6px 10px; }
+  .cat-mini button small { font-size: 12px; white-space: normal; text-align: left; }
+
+  .tracker-card .overline-row { flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+  .tracker-card .overline-row .overline { white-space: nowrap; flex-shrink: 0; }
+  .tracker-card .toggle2 { margin-left: auto; flex-shrink: 0; padding: 3px; gap: 2px; }
+  .tracker-card .toggle2 button { min-height: 48px; padding: 0 12px; font-size: 13px; }
+
+  .drow .track-cta { min-height: 48px; padding: 0 14px; font-weight: 700; color: var(--color-on-accent) !important; }
+  .drow .track-cta::before { height: 38px; margin-top: -19px; background: var(--color-accent) !important; border-color: var(--color-accent) !important; }
+
+  .drill-item { flex-wrap: wrap; }
+  .drill-item .row-actions { width: 100%; justify-content: flex-end; }
 }

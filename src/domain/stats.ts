@@ -167,3 +167,42 @@ export function tsPct(pts: number, fga: number, fta: number): number | null {
   const d = 2 * (fga + 0.44 * fta);
   return d > 0 ? pts / d : null;
 }
+
+/** Matches form-shooting drills/workouts (e.g. "Form Shooting", "1-hand form shooting", "Form shots"). */
+const FORM_SHOOTING_RE = /\bform\s*shoot|\bform\s*shot/i;
+
+export function isFormShootingName(name: string | null | undefined): boolean {
+  return !!name && FORM_SHOOTING_RE.test(name);
+}
+
+/** Collect IDs of drill entries and workouts whose names indicate form shooting. */
+export function collectFormShootingIds(
+  drillEntries: readonly { id: string; name: string }[],
+  workouts: readonly { id: string; title: string }[],
+): { drillEntryIds: Set<string>; workoutIds: Set<string> } {
+  const drillEntryIds = new Set<string>();
+  const workoutIds = new Set<string>();
+  for (const d of drillEntries) if (isFormShootingName(d.name)) drillEntryIds.add(d.id);
+  for (const w of workouts) if (isFormShootingName(w.title)) workoutIds.add(w.id);
+  return { drillEntryIds, workoutIds };
+}
+
+/**
+ * Filter rows for the "By shot type" percentage breakdown:
+ * excludes free throws (category === 'ft' or shotTypeId === 'sys-type-free-throw')
+ * and form shooting (linked drill entry or workout named Form Shooting).
+ * Overall totals and other breakdowns are NOT affected.
+ */
+export function filterForShotTypeStats<T extends ShotLike & { workoutId?: string | null; drillEntryId?: string | null; shotTypeId?: string | null }>(
+  rows: readonly T[],
+  formDrillEntryIds: ReadonlySet<string>,
+  formWorkoutIds: ReadonlySet<string>,
+): T[] {
+  return rows.filter((r) => {
+    if (!alive(r)) return false;
+    if (r.category === 'ft' || r.shotTypeId === 'sys-type-free-throw') return false;
+    if (r.drillEntryId && formDrillEntryIds.has(r.drillEntryId)) return false;
+    if (r.workoutId && formWorkoutIds.has(r.workoutId)) return false;
+    return true;
+  });
+}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { validateSetSize } from '../domain/court';
+import { parseTime24 } from '../domain/workouts';
 import { X } from './icons';
 
 /** Bottom sheet (Android Back closes it via a pushed history entry). */
@@ -100,5 +101,34 @@ export function SetSizePicker(props: { value: number; onChange: (n: number) => v
       </div>
       {err && <p className="error" role="alert" data-testid={tid('error')}>{err}</p>}
     </div>
+  );
+}
+
+/** 24-hour time text input (HH:MM, 00:00–23:59). Avoids Android's 12-hour <input type="time"> rejecting "18:30". */
+export function TimeInput24(props: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  ariaLabel?: string;
+  testId?: string;
+  className?: string;
+}) {
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      autoComplete="off"
+      maxLength={5}
+      className={props.className ? `num ${props.className}` : 'num'}
+      placeholder={props.placeholder ?? '18:30'}
+      aria-label={props.ariaLabel}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value.replace(/[^0-9:]/g, '').slice(0, 5))}
+      onBlur={() => {
+        const parsed = parseTime24(props.value);
+        if (parsed.ok && parsed.formatted !== props.value) props.onChange(parsed.formatted);
+      }}
+      data-testid={props.testId}
+    />
   );
 }

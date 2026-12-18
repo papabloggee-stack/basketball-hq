@@ -17,6 +17,30 @@ export const DRILL_KINDS = ['shooting', 'lift', 'skill'] as const;
 export type DrillKind = (typeof DRILL_KINDS)[number];
 export const DRILL_KIND_LABEL: Record<DrillKind, string> = { shooting: 'Shooting', lift: 'Gym lift', skill: 'Timed / skill' };
 
+/** User-facing drill type choices (Shooting, Dribbling, Finishing, Gym lift). "Timed / skill" is removed from UI choices while existing kind:'skill' drills remain supported. */
+export const DRILL_TYPE_CHOICES = ['shooting', 'dribbling', 'finishing', 'lift'] as const;
+export type DrillTypeChoice = (typeof DRILL_TYPE_CHOICES)[number];
+export const DRILL_TYPE_LABEL: Record<DrillTypeChoice, string> = {
+  shooting: 'Shooting',
+  dribbling: 'Dribbling',
+  finishing: 'Finishing',
+  lift: 'Gym lift',
+};
+
+/** Map any existing or new drill record to one of the 4 UI drill types without losing legacy kind:'skill' records. */
+export function drillTypeOf(n: { name?: string; kind?: DrillKind; group?: WorkoutCategory; category?: ShotCategory | null; defaultCategory?: ShotCategory | null }): DrillTypeChoice {
+  const k = kindOf(n);
+  if (k === 'lift') return 'lift';
+  const cat = 'defaultCategory' in n ? n.defaultCategory : n.category;
+  if (cat === 'finishing' || n.group === 'finishing') return 'finishing';
+  if (k === 'skill') {
+    const g = knownGroupOf(n);
+    if (g === 'finishing') return 'finishing';
+    return 'dribbling';
+  }
+  return 'shooting';
+}
+
 /** Planned target of a gym lift. reps is text so ranges like "8-10" work; weightKg null = bodyweight. */
 export interface LiftTarget {
   sets: number;
@@ -181,6 +205,12 @@ export interface DrillEntry extends BaseRecord, DrillShape {
 
 export type ActivityStatus = 'planned' | 'completed' | 'skipped';
 
+export interface ActivityStep {
+  id: UUID;
+  title: string;
+  done: boolean;
+}
+
 export interface Activity extends BaseRecord {
   weekStart: LocalDate;
   date: LocalDate;
@@ -194,6 +224,8 @@ export interface Activity extends BaseRecord {
   sortOrder: number;
   workoutId: UUID | null;
   rescheduledFromDate: LocalDate | null;
+  /** Optional checklist steps for non-workout activities (stretch list, morning routine, study tasks). Additive only. */
+  steps?: ActivityStep[];
 }
 
 /** Order nodes as a tree: parents by sortOrder, each followed by its children. */
@@ -229,10 +261,28 @@ export function minutesToHhmm(m: number | null): string {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 export function hhmmToMinutes(s: string): number | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
-  if (!m) return null;
-  const h = +m[1]!, mi = +m[2]!;
-  return h < 24 && mi < 60 ? h * 60 + mi : null;
+  const t = s.trim();
+  const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  if (m) {
+    const h = +m[1]!, mi = +m[2]!;
+    return h < 24 && mi < 60 ? h * 60 + mi : null;
+  }
+  // Also accept 4-digit 24h input like "1830" or "0905"
+  const m4 = /^(\d{2})(\d{2})$/.exec(t);
+  if (m4) {
+    const h = +m4[1]!, mi = +m4[2]!;
+    return h < 24 && mi < 60 ? h * 60 + mi : null;
+  }
+  return null;
+}
+
+/** Parse optional 24-hour time text (H:MM, HH:MM, or HHMM) to minutes 0..1439. Empty string is allowed and returns null. */
+export function parseTime24(raw: string): { ok: true; minutes: number | null; formatted: string } | { ok: false; error: string } {
+  const t = raw.trim();
+  if (!t) return { ok: true, minutes: null, formatted: '' };
+  const minutes = hhmmToMinutes(t);
+  if (minutes === null) return { ok: false, error: 'Enter start time in 24-hour format (00:00–23:59), e.g. 18:30.' };
+  return { ok: true, minutes, formatted: minutesToHhmm(minutes) };
 }
 
 /** Minutes [start, end) a timed activity occupies, or null if it has no start/duration (cannot overlap-check). */

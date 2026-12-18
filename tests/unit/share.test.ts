@@ -147,7 +147,7 @@ describe('Share with APEX — summary text with known numbers', () => {
     expect(p).toContain('- Contested: 60.0% (18/30)'); // 4/10 + 14/20
     expect(p).toContain('- Not recorded: 10 attempts'); // mid-range, not recorded
     expect(p).toContain('- Catch-and-shoot: 40.0% (12/30)');
-    expect(p).toContain('- Not specified: 76.7% (23/30)'); // mid 6/10 + FT 17/20
+    expect(p).toContain('- Not specified: 60.0% (6/10) · small sample'); // mid 6/10 only (FT excluded from by-shot-type)
   });
 
   it('drill results include shots, reps, time, score, RPE; notes collected', () => {

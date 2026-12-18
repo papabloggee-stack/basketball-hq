@@ -11,7 +11,7 @@
  */
 import { addDays, isLocalDate, type LocalDate } from '../domain/dates';
 import {
-  aggregate, compareTrend, filterRows, formatPct, groupBy, isSmallSample, summarize, DEFAULT_SMALL_SAMPLE, DEFAULT_TREND_MIN, type Agg,
+  aggregate, collectFormShootingIds, compareTrend, filterForShotTypeStats, filterRows, formatPct, groupBy, isSmallSample, summarize, DEFAULT_SMALL_SAMPLE, DEFAULT_TREND_MIN, type Agg,
 } from '../domain/stats';
 import { CATEGORY_LABEL, type ShotCategory, type ShotContext, type ShotEntry, type ShotLocation, type ShotType, type VocabItem } from '../domain/types';
 import { STAT_FIELDS, WORKOUT_CATEGORY_LABEL, inferWorkoutCategory, kindOf, liftTargetText, orderTree, type Activity, type DrillEntry, type StatField, type Workout } from '../domain/workouts';
@@ -194,8 +194,10 @@ export function buildApexSummary(data: SummaryData, range: DateRange, opts: Buil
       if (notRec.length) out.push(`- Not recorded: ${notRec.reduce((x, r) => x + r.attempts, 0)} attempts`);
     }
 
-    const byType = [...groupBy(rows, (r) => r.shotTypeId)].sort((a, b) => b[1].attempts - a[1].attempts);
-    if (byType.length === 1 && byType[0]![0] === '(none)') out.push('By shot type: not recorded');
+    const formIds = collectFormShootingIds(entries, workouts);
+    const typeRows = filterForShotTypeStats(rows, formIds.drillEntryIds, formIds.workoutIds);
+    const byType = [...groupBy(typeRows, (r) => r.shotTypeId)].sort((a, b) => b[1].attempts - a[1].attempts);
+    if (!byType.length || (byType.length === 1 && byType[0]![0] === '(none)')) out.push('By shot type: not recorded');
     else {
       out.push('By shot type:');
       for (const [id, a] of byType) out.push(`- ${vocabName(data.shotTypes, id, 'Unknown shot type')}: ${fmtLine(a, small)}`);

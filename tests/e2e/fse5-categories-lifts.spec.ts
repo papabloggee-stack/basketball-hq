@@ -59,7 +59,7 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
   await waitSaved(page);
   await expect(drills).toHaveCount(3);
   await page.getByTestId('node-name').fill('Copenhagen plank');
-  await page.getByTestId('node-kind-skill').click();
+  await page.getByTestId('node-kind-dribbling').click();
   await page.getByTestId('node-minutes').fill('4');
   await page.getByTestId('node-save').click();
   await waitSaved(page);

@@ -103,3 +103,33 @@ export function useNextActivity(): Activity | null | undefined {
     return list[0] ?? null;
   }, [today]);
 }
+
+export interface TodayItem {
+  activity: Activity;
+  workout: WorkoutProgress | null;
+}
+
+/** All live scheduled activities for a day (workouts AND non-workout activities like team practice, stretch, study), sorted by time. */
+export function useTodayActivities(date = todayLocal()): TodayItem[] | undefined {
+  const db = useDb();
+  const tb = workoutTables(db);
+  return useLiveQuery(async () => {
+    const acts = (await tb.activities.where('date').equals(date).toArray())
+      .filter((a) => !a.deletedAt)
+      .sort((a, b) => (a.plannedStartMin ?? 9999) - (b.plannedStartMin ?? 9999) || a.sortOrder - b.sortOrder);
+    const out: TodayItem[] = [];
+    const shots = await db.shotEntries.where('date').equals(date).toArray();
+    const lifts = await db.liftSets.where('date').equals(date).toArray();
+    for (const a of acts) {
+      if (a.workoutId) {
+        const w = await tb.workouts.get(a.workoutId);
+        if (!w || w.deletedAt) continue;
+        const entries = await tb.entries.where('workoutId').equals(w.id).toArray();
+        out.push({ activity: a, workout: progressOf(a, w, entries, shots, lifts) });
+      } else {
+        out.push({ activity: a, workout: null });
+      }
+    }
+    return out;
+  }, [date]);
+}
