@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { todayLocal } from '../domain/dates';
 import { shortDate } from '../share/summary';
 import {
@@ -22,7 +22,8 @@ import {
 import { addFilmClip, deleteGameLog, saveGameCheckin, saveGameLog, v3Tables } from '../db/repo/v3';
 import { useDb } from './context';
 import { Check, Clapperboard, Film, Plus, Target, Trash2 } from './icons';
-import { Toast } from './kit';
+import { DisabledHint, Toast } from './kit';
+import { clearDraft, emitGlobalToast, loadDraft, saveDraft } from './drafts';
 
 export function StatsGamesScreen(props: { go: (r: string) => void }) {
   const db = useDb();
@@ -317,41 +318,65 @@ function TrendSvgChart(props: { points: { label: string; val: number }[]; goal: 
 }
 
 /** Log a game with full box score + turnover tags (#/stats/games/log) */
+interface GameLogDraft {
+  date: string; opponent: string; result: 'W' | 'L'; scoreUs: string; scoreThem: string;
+  minutes: string; pts: string; fgm: string; fga: string; tpm: string; tpa: string;
+  ftm: string; fta: string; oreb: string; dreb: string; ast: string; tov: string;
+  stl: string; pf: string; tags: Record<TurnoverTag, number>; coachFeedback: string; reflection: string;
+}
+
 export function GameLogFormScreen(props: { go: (r: string) => void }) {
   const db = useDb();
-  const [date, setDate] = useState(todayLocal());
-  const [opponent, setOpponent] = useState('');
-  const [result, setResult] = useState<'W' | 'L'>('W');
-  const [scoreUs, setScoreUs] = useState('');
-  const [scoreThem, setScoreThem] = useState('');
-  const [minutes, setMinutes] = useState('16');
-  const [pts, setPts] = useState('0');
-  const [fgm, setFgm] = useState('0');
-  const [fga, setFga] = useState('0');
-  const [tpm, setTpm] = useState('0');
-  const [tpa, setTpa] = useState('0');
-  const [ftm, setFtm] = useState('0');
-  const [fta, setFta] = useState('0');
-  const [oreb, setOreb] = useState('0');
-  const [dreb, setDreb] = useState('0');
-  const [ast, setAst] = useState('0');
-  const [tov, setTov] = useState('0');
-  const [stl, setStl] = useState('0');
-  const [pf, setPf] = useState('0');
-  const [tags, setTags] = useState<Record<TurnoverTag, number>>(emptyTurnoverTags());
-  const [coachFeedback, setCoachFeedback] = useState('');
-  const [reflection, setReflection] = useState('');
+  const savedDraft = loadDraft<GameLogDraft>('log-game');
+  const [restored] = useState(!!savedDraft);
+  const opponentRef = useRef<HTMLInputElement>(null);
+  const [date, setDate] = useState(savedDraft?.date ?? todayLocal());
+  const [opponent, setOpponent] = useState(savedDraft?.opponent ?? '');
+  const [result, setResult] = useState<'W' | 'L'>(savedDraft?.result ?? 'W');
+  const [scoreUs, setScoreUs] = useState(savedDraft?.scoreUs ?? '');
+  const [scoreThem, setScoreThem] = useState(savedDraft?.scoreThem ?? '');
+  const [minutes, setMinutes] = useState(savedDraft?.minutes ?? '16');
+  const [pts, setPts] = useState(savedDraft?.pts ?? '0');
+  const [fgm, setFgm] = useState(savedDraft?.fgm ?? '0');
+  const [fga, setFga] = useState(savedDraft?.fga ?? '0');
+  const [tpm, setTpm] = useState(savedDraft?.tpm ?? '0');
+  const [tpa, setTpa] = useState(savedDraft?.tpa ?? '0');
+  const [ftm, setFtm] = useState(savedDraft?.ftm ?? '0');
+  const [fta, setFta] = useState(savedDraft?.fta ?? '0');
+  const [oreb, setOreb] = useState(savedDraft?.oreb ?? '0');
+  const [dreb, setDreb] = useState(savedDraft?.dreb ?? '0');
+  const [ast, setAst] = useState(savedDraft?.ast ?? '0');
+  const [tov, setTov] = useState(savedDraft?.tov ?? '0');
+  const [stl, setStl] = useState(savedDraft?.stl ?? '0');
+  const [pf, setPf] = useState(savedDraft?.pf ?? '0');
+  const [tags, setTags] = useState<Record<TurnoverTag, number>>(savedDraft?.tags ?? emptyTurnoverTags());
+  const [coachFeedback, setCoachFeedback] = useState(savedDraft?.coachFeedback ?? '');
+  const [reflection, setReflection] = useState(savedDraft?.reflection ?? '');
+
+  const hasChanges = !!(opponent.trim() || scoreUs.trim() || scoreThem.trim() || Number(pts) > 0 || coachFeedback.trim() || reflection.trim());
+  useEffect(() => {
+    if (hasChanges) {
+      saveDraft<GameLogDraft>('log-game', {
+        date, opponent, result, scoreUs, scoreThem, minutes, pts, fgm, fga, tpm, tpa, ftm, fta,
+        oreb, dreb, ast, tov, stl, pf, tags, coachFeedback, reflection,
+      });
+    }
+  }, [hasChanges, date, opponent, result, scoreUs, scoreThem, minutes, pts, fgm, fga, tpm, tpa, ftm, fta, oreb, dreb, ast, tov, stl, pf, tags, coachFeedback, reflection]);
 
   function bumpTag(t: TurnoverTag, delta: number) {
     setTags((prev) => ({ ...prev, [t]: Math.max(0, (prev[t] ?? 0) + delta) }));
   }
 
   async function onSave() {
+    if (!opponent.trim()) {
+      opponentRef.current?.focus();
+      return;
+    }
     const taggedSum = TURNOVER_TAGS.reduce((s, t) => s + (tags[t] ?? 0), 0);
     const tovNum = Math.max(Number(tov) || 0, taggedSum);
     const saved = await saveGameLog(db, {
       date,
-      opponent: opponent.trim() || 'Opponent',
+      opponent: opponent.trim(),
       result,
       scoreUs: scoreUs.trim() ? Number(scoreUs) : null,
       scoreThem: scoreThem.trim() ? Number(scoreThem) : null,
@@ -373,6 +398,8 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
       coachFeedback,
       reflection,
     });
+    clearDraft('log-game');
+    emitGlobalToast('Game saved');
     props.go(`/stats/games/postgame/${saved.id}`);
   }
 
@@ -382,7 +409,7 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
         <span className="v3-eyebrow sky">Game details</span>
         <div className="grid-2" style={{ gap: 10 }}>
           <label className="field"><span>Date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="glog-date" /></label>
-          <label className="field"><span>Opponent</span><input type="text" value={opponent} onChange={(e) => setOpponent(e.target.value)} placeholder="e.g. Dynamo U16" data-testid="glog-opponent" /></label>
+          <label className="field"><span>Opponent</span><input ref={opponentRef} type="text" value={opponent} onChange={(e) => setOpponent(e.target.value)} placeholder="e.g. Dynamo U16" data-testid="glog-opponent" /></label>
         </div>
         <div className="grid-3" style={{ gap: 8 }}>
           <div className="field">
@@ -446,9 +473,16 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
         </label>
       </div>
 
-      <button type="button" className="btn primary wide v3-lg" onClick={() => void onSave()} data-testid="glog-save-btn">
+      {(restored || hasChanges) && (
+        <div className="row between" style={{ alignItems: 'center' }}>
+          <span className="pill" style={{ fontSize: 11.5 }}>{restored ? 'Draft restored' : 'Draft saved'}</span>
+          <button type="button" className="btn ghost sm danger-text" onClick={() => { clearDraft('log-game'); setOpponent(''); setScoreUs(''); setScoreThem(''); setCoachFeedback(''); setReflection(''); }}>Discard draft</button>
+        </div>
+      )}
+      <button type="button" className="btn primary wide v3-lg" disabled={!opponent.trim()} onClick={() => void onSave()} data-testid="glog-save-btn">
         Save game &amp; open 2-min check-in
       </button>
+      <DisabledHint reason={!opponent.trim() ? 'Enter the opponent' : null} onFocusField={() => opponentRef.current?.focus()} testId="glog-save-hint" />
     </section>
   );
 }
@@ -525,7 +559,7 @@ export function PreGameChecklistScreen(props: { go: (r: string) => void }) {
                 <span className={`v3-pill ${checked ? 'indigo' : ''}`} style={{ width: 26, height: 26, padding: 0, justifyContent: 'center' }}>
                   {checked && <Check size={14} aria-hidden="true" />}
                 </span>
-                <span style={{ textDecoration: checked ? 'line-through' : 'none', opacity: checked ? 0.65 : 1 }}>{item.label}</span>
+                <span style={{ opacity: checked ? 0.65 : 1 }}>{item.label}</span>
               </span>
             </button>
           );
@@ -623,6 +657,18 @@ export function PostGameCheckinScreen(props: { gameId?: string; go: (r: string) 
   }
 
   async function onSaveCheckin() {
+    // L14: Never lose a typed clip if the user taps Save check-in without tapping Add clip first.
+    if (clipUrl.trim() || clipLabel.trim()) {
+      await addFilmClip(db, {
+        gameId: game!.id,
+        date: game!.date,
+        url: clipUrl.trim() || 'https://youtu.be/',
+        timestamp: clipTs.trim() || '00:00',
+        label: clipLabel.trim() || 'Game clip',
+      });
+      setClipUrl('');
+      setClipLabel('');
+    }
     await saveGameCheckin(db, {
       gameId: game!.id,
       date: game!.date,
@@ -731,7 +777,7 @@ export function PostGameCheckinScreen(props: { gameId?: string; go: (r: string) 
         </div>
         <div className="row" style={{ gap: 8 }}>
           <input type="url" value={clipUrl} onChange={(e) => setClipUrl(e.target.value)} placeholder="https://youtu.be/..." style={{ flex: 1 }} data-testid="clip-url-input" />
-          <button type="button" className="btn secondary sm" onClick={() => void onAddClip()} data-testid="clip-add-btn">+ Clip</button>
+          <button type="button" className="btn secondary sm" onClick={() => void onAddClip()} data-testid="clip-add-btn">Add clip</button>
         </div>
         <textarea rows={2} value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder="1–2 line reflection for APEX…" data-testid="postgame-reflection" />
       </div>
