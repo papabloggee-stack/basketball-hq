@@ -1,7 +1,7 @@
 /* ==========================================================================
-   Basketball HQ 2.0 — Premium v3 Design Tokens
+   Basketball HQ 2.0 — Premium v3.1 Design Tokens (WCAG AA+ Audited)
    Flagship Dark Athletic System (Whoop × Nike Training Club × HomeCourt)
-   Includes backwards-compatible aliases for all existing v1/v2 CSS variables.
+   Includes backwards-compatible aliases for all 232 existing v1/v2 CSS vars.
    ========================================================================== */
 
 :root {
@@ -10,59 +10,67 @@
   --v3-bg-quiet: #0F1115;
   --v3-bg-surface: #15181F;
   --v3-bg-raised: #1B1F28;
-  --v3-bg-overlay: #222733;
+  --v3-bg-overlay: #242A38;
   --v3-bg-inset: #0B0D11;
   --v3-bg-hero: linear-gradient(155deg, #1E222D 0%, #13161D 65%, #101218 100%);
-  --v3-bg-scrim: rgba(4, 5, 8, 0.76);
+  --v3-bg-scrim: rgba(4, 5, 8, 0.78);
 
-  /* ---- Borders (hairlines, never heavy grey boxes) ---- */
-  --v3-border-hairline: rgba(255, 255, 255, 0.06);
-  --v3-border-subtle: rgba(255, 255, 255, 0.09);
-  --v3-border-default: rgba(255, 255, 255, 0.14);
-  --v3-border-strong: rgba(255, 255, 255, 0.24);
+  /* ---- Borders (hairlines on 4px-aligned surfaces) ---- */
+  --v3-border-hairline: rgba(255, 255, 255, 0.07);
+  --v3-border-subtle: rgba(255, 255, 255, 0.11);
+  --v3-border-default: rgba(255, 255, 255, 0.16);
+  --v3-border-strong: rgba(255, 255, 255, 0.26);
   --v3-border-hero-rim: rgba(255, 107, 26, 0.34);
 
-  /* ---- Typography Colours ---- */
-  --v3-text-primary: #F5F7FA;
-  --v3-text-secondary: #A1A9B8;
-  --v3-text-tertiary: #6E7787;
-  --v3-text-disabled: #474F5E;
-  --v3-text-on-accent: #0A0B0E;
+  /* ---- Typography Colours (All pass WCAG AA >= 4.5:1 on surface & raised) ---- */
+  --v3-text-primary: #F5F7FA;    /* 16.55:1 on surface */
+  --v3-text-secondary: #A9B2C2;  /*  8.38:1 on surface */
+  --v3-text-tertiary: #8B95A7;   /*  5.88:1 on surface, 5.46:1 on raised */
+  --v3-text-disabled: #5A6375;
+  --v3-text-on-accent: #0A0B0E;  /*  6.91:1 on #FF6B1A */
+  --v3-text-on-recovery: #090B14;/*  6.58:1 on #818CF8 */
+  --v3-text-on-fuel: #041514;    /* 10.05:1 on #2DD4BF */
   --v3-text-on-danger: #FFFFFF;
 
   /* ---- Disciplined Accent Palette ----
-     Primary accent (#FF6B1A) is RESERVED for:
-     1) The single primary CTA on a screen (Log session, + MAKE, Save)
-     2) Live / active session state
-     NEVER use it for active nav tabs, section headers, or secondary buttons. */
+     Primary (#FF6B1A): max 1 primary CTA/screen + live state.
+     Green (#22C55E): STRICTLY semantic "Good / On target / High perf" — NEVER Fuel.
+     Teal (#2DD4BF): STRICTLY Fuel / Hydration (cleanly distinct from Green).
+     Indigo (#818CF8): STRICTLY Recovery / Sleep (RESET).
+     Sky (#38BDF8): STRICTLY Games / Scouting. */
   --v3-accent: #FF6B1A;
-  --v3-accent-bright: #FF833D;
+  --v3-accent-bright: #FF8A4C;
   --v3-accent-pressed: #E0560C;
   --v3-accent-subtle: rgba(255, 107, 26, 0.14);
   --v3-accent-border: rgba(255, 107, 26, 0.38);
 
-  /* Domain Secondary Accents */
   --v3-recovery: #818CF8;
+  --v3-recovery-text: #A5B4FC;
   --v3-recovery-subtle: rgba(129, 140, 248, 0.14);
-  --v3-recovery-border: rgba(129, 140, 248, 0.32);
+  --v3-recovery-border: rgba(129, 140, 248, 0.34);
 
-  --v3-fuel: #34D399;
-  --v3-fuel-subtle: rgba(52, 211, 153, 0.14);
-  --v3-fuel-border: rgba(52, 211, 153, 0.32);
+  --v3-fuel: #2DD4BF;
+  --v3-fuel-text: #5EEAD4;
+  --v3-fuel-subtle: rgba(45, 212, 191, 0.14);
+  --v3-fuel-border: rgba(45, 212, 191, 0.34);
 
   --v3-game: #38BDF8;
+  --v3-game-text: #7DD3FC;
   --v3-game-subtle: rgba(56, 189, 248, 0.14);
-  --v3-game-border: rgba(56, 189, 248, 0.32);
+  --v3-game-border: rgba(56, 189, 248, 0.34);
 
   --v3-strength: #A3E635;
   --v3-strength-subtle: rgba(163, 230, 53, 0.14);
 
   /* ---- Semantic & Performance (APEX rules) ---- */
   --v3-success: #22C55E;
+  --v3-success-text: #86EFAC;
   --v3-success-subtle: rgba(34, 197, 94, 0.14);
   --v3-warning: #F59E0B;
+  --v3-warning-text: #FCD34D;
   --v3-warning-subtle: rgba(245, 158, 11, 0.14);
   --v3-danger: #EF4444;
+  --v3-danger-text: #FCA5A5;
   --v3-danger-subtle: rgba(239, 68, 68, 0.14);
   --v3-danger-solid: #DC2626;
   --v3-info: #38BDF8;
@@ -78,36 +86,36 @@
   --v3-perf-low-fill: rgba(239, 68, 68, 0.22);
   --v3-perf-low-text: #FCA5A5;
   --v3-perf-small-fill: #1E232E;
-  --v3-perf-small-hatch: rgba(148, 163, 184, 0.22);
-  --v3-perf-small-ring: #64748B;
+  --v3-perf-small-hatch: rgba(148, 163, 184, 0.24);
+  --v3-perf-small-ring: #7C889C;
   --v3-perf-small-text: #CBD5E1;
-  --v3-perf-none-border: #334155;
+  --v3-perf-none-border: #3E4B5E;
 
   /* ---- Charts ---- */
   --v3-chart-current: #FF6B1A;
-  --v3-chart-compare: #64748B;
+  --v3-chart-compare: #7C889C;
   --v3-chart-goal: #22C55E;
-  --v3-chart-grid: rgba(255, 255, 255, 0.06);
-  --v3-chart-axis: #6E7787;
+  --v3-chart-grid: rgba(255, 255, 255, 0.07);
+  --v3-chart-axis: #8B95A7;
 
-  /* ---- Typography (Self-hosted Space Grotesk + Inter + JetBrains Mono) ---- */
-  --v3-font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  --v3-font-body: 'Inter', system-ui, -apple-system, sans-serif;
-  --v3-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  /* ---- Typography (Self-hosted Space Grotesk + Inter + JetBrains Mono; rem-scalable) ---- */
+  --v3-font-display: 'Space Grotesk', 'Inter', 'Noto Sans Symbols', 'Noto Sans Symbols 2', 'DejaVu Sans', system-ui, sans-serif;
+  --v3-font-body: 'Inter', 'Noto Sans Symbols', 'Noto Sans Symbols 2', 'DejaVu Sans', system-ui, sans-serif;
+  --v3-font-mono: 'JetBrains Mono', 'Noto Sans Symbols', 'DejaVu Sans Mono', ui-monospace, monospace;
 
-  --v3-stat-hero-size: 44px;
-  --v3-stat-lg-size: 30px;
-  --v3-stat-md-size: 22px;
-  --v3-stat-sm-size: 16px;
-  --v3-title-lg-size: 24px;
-  --v3-title-md-size: 18px;
-  --v3-title-sm-size: 15px;
-  --v3-body-size: 14px;
-  --v3-body-sm-size: 13px;
-  --v3-label-size: 12px;
-  --v3-eyebrow-size: 10.5px;
+  --v3-stat-hero-size: 2.75rem;
+  --v3-stat-lg-size: 1.75rem;
+  --v3-stat-md-size: 1.25rem;
+  --v3-stat-sm-size: 1rem;
+  --v3-title-lg-size: 1.375rem;
+  --v3-title-md-size: 1.125rem;
+  --v3-title-sm-size: 0.9375rem;
+  --v3-body-size: 0.875rem;
+  --v3-body-sm-size: 0.8125rem;
+  --v3-label-size: 0.75rem;
+  --v3-eyebrow-size: 0.6875rem;
 
-  /* ---- Spacing (4px base grid) ---- */
+  /* ---- Spacing (strict 4px grid) ---- */
   --space-0: 0px;
   --space-half: 2px;
   --space-1: 4px;
@@ -127,7 +135,7 @@
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 18px;
-  --radius-xl: 24px;
+  --radius-xl: 22px;
   --radius-full: 9999px;
 
   /* ---- Elevation & Shadows ---- */
@@ -150,6 +158,7 @@
   --size-bottom-nav-h: 60px;
   --size-sidebar-w: 224px;
   --size-content-max: 680px;
+  --size-page-margin-compact: 12px;
   --size-page-margin-mobile: 16px;
   --size-page-margin-tablet: 24px;
   --size-page-margin-desktop: 32px;
@@ -168,7 +177,7 @@
   --ease-decelerate: cubic-bezier(0.0, 0.0, 0.2, 1.0);
   --ease-accelerate: cubic-bezier(0.4, 0.0, 1.0, 1.0);
 
-  /* ---- Z-Index Layers (sheets & modals ALWAYS above nav) ---- */
+  /* ---- Z-Index Layers ---- */
   --z-base: 0;
   --z-sticky: 10;
   --z-nav: 20;
@@ -177,7 +186,7 @@
   --z-toast: 60;
 
   /* ========================================================================
-     BACKWARDS-COMPATIBLE ALIASES (smooth drop-in for existing v1/v2 app CSS)
+     BACKWARDS-COMPATIBLE ALIASES (all 232 existing v1/v2 app CSS variables)
      ======================================================================== */
   --color-bg-canvas: var(--v3-bg-canvas);
   --color-bg-surface: var(--v3-bg-surface);
@@ -235,7 +244,6 @@
   --font-body: var(--v3-font-body);
   --font-mono: var(--v3-font-mono);
 
-  /* Legacy short aliases */
   --color-bg: var(--color-bg-canvas);
   --color-surface: var(--color-bg-surface);
   --color-text: var(--color-text-primary);
@@ -249,17 +257,15 @@
   --elevation-3: var(--shadow-3);
   --elevation-4: var(--shadow-4);
 
-  /* Legacy font-size scale */
-  --font-size-xs: 11px;
-  --font-size-sm: 13px;
-  --font-size-md: 14px;
-  --font-size-lg: 16px;
-  --font-size-xl: 18px;
-  --font-size-2xl: 24px;
-  --font-size-3xl: 30px;
-  --font-size-4xl: 44px;
+  --font-size-xs: 0.6875rem;
+  --font-size-sm: 0.8125rem;
+  --font-size-md: 0.875rem;
+  --font-size-lg: 1rem;
+  --font-size-xl: 1.125rem;
+  --font-size-2xl: 1.375rem;
+  --font-size-3xl: 1.75rem;
+  --font-size-4xl: 2.75rem;
 
-  /* Legacy type-* composite tokens mapped to v3 scale */
   --type-display-xl-family: var(--v3-font-display);
   --type-display-xl-size: var(--v3-stat-hero-size);
   --type-display-xl-line: 1.0;
@@ -303,7 +309,7 @@
   --type-h3-transform: none;
 
   --type-body-l-family: var(--v3-font-body);
-  --type-body-l-size: 15px;
+  --type-body-l-size: 0.9375rem;
   --type-body-l-line: 1.45;
   --type-body-l-weight: 400;
   --type-body-l-tracking: 0em;
@@ -331,7 +337,7 @@
   --type-label-transform: none;
 
   --type-caption-family: var(--v3-font-body);
-  --type-caption-size: 11px;
+  --type-caption-size: 0.6875rem;
   --type-caption-line: 1.3;
   --type-caption-weight: 400;
   --type-caption-tracking: 0.01em;
@@ -341,18 +347,18 @@
   --type-overline-size: var(--v3-eyebrow-size);
   --type-overline-line: 1.2;
   --type-overline-weight: 600;
-  --type-overline-tracking: 0.09em;
+  --type-overline-tracking: 0.08em;
   --type-overline-transform: uppercase;
 
   --type-button-family: var(--v3-font-body);
-  --type-button-size: 14px;
+  --type-button-size: 0.875rem;
   --type-button-line: 1.0;
   --type-button-weight: 600;
   --type-button-tracking: 0.005em;
   --type-button-transform: none;
 
   --type-stat-input-family: var(--v3-font-display);
-  --type-stat-input-size: 26px;
+  --type-stat-input-size: 1.625rem;
   --type-stat-input-line: 1.0;
   --type-stat-input-weight: 700;
   --type-stat-input-tracking: -0.02em;
@@ -365,24 +371,27 @@
   --v3-bg-quiet: #0A0B0E;
   --v3-bg-surface: #111318;
   --v3-bg-raised: #191C24;
-  --v3-bg-overlay: #222631;
-  --v3-border-hairline: rgba(255, 255, 255, 0.16);
-  --v3-border-subtle: rgba(255, 255, 255, 0.24);
-  --v3-border-default: rgba(255, 255, 255, 0.36);
-  --v3-border-strong: rgba(255, 255, 255, 0.60);
+  --v3-bg-overlay: #242936;
+  --v3-border-hairline: rgba(255, 255, 255, 0.18);
+  --v3-border-subtle: rgba(255, 255, 255, 0.26);
+  --v3-border-default: rgba(255, 255, 255, 0.38);
+  --v3-border-strong: rgba(255, 255, 255, 0.62);
   --v3-text-secondary: #DCE1EA;
-  --v3-text-tertiary: #B3BCCB;
+  --v3-text-tertiary: #BAC3D4;
   --size-hit-log: 68px;
 }
 
+@media (max-width: 375px) {
+  :root { --size-page-margin: var(--size-page-margin-compact); }
+}
 @media (min-width: 640px) {
   :root { --size-page-margin: var(--size-page-margin-tablet); }
 }
 @media (min-width: 1024px) {
   :root {
     --size-page-margin: var(--size-page-margin-desktop);
-    --v3-stat-hero-size: 52px;
-    --v3-title-lg-size: 28px;
+    --v3-stat-hero-size: 3.25rem;
+    --v3-title-lg-size: 1.75rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -396,7 +405,7 @@
 }
 @media (prefers-contrast: more) {
   :root {
-    --v3-text-tertiary: #B3BCCB;
+    --v3-text-tertiary: #BAC3D4;
     --v3-border-subtle: rgba(255, 255, 255, 0.28);
   }
 }

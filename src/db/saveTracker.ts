@@ -1,13 +1,13 @@
 /**
  * Save status: every repository write goes through track().
  * "saved" is set only AFTER the promise resolves, i.e. after the IndexedDB
- * transaction has committed. Errors stay visible until the next successful save.
+ * transaction has committed. Real storage errors stay visible until cleared
+ * on navigation or the next successful save.
  *
- * Watchdog: if a write has not settled after STALL_MS we stop showing "Saving…"
- * and show an error instead ("Not saved, tap to retry"). If the write finishes
- * later, the pill returns to "Saved" by itself. The pill can never hang on "Saving…".
+ * Validation errors (ValidationError) are NEVER promoted to global save errors:
+ * forms display them inline next to the offending field (AUDIT L20).
  */
-import { friendlyMessage, WriteStalledError } from './errors';
+import { classifyError, friendlyMessage, WriteStalledError } from './errors';
 
 export type SaveState =
   | { status: 'idle' }
@@ -24,6 +24,7 @@ export function createSaveTracker(stallMs = STALL_MS) {
   let pending = 0; // writes still running and not (yet) declared stalled
   let stalled = 0; // writes declared stalled that have not settled
   let lastError: SaveState | null = null;
+  let hadSaved = false;
   const listeners = new Set<Listener>();
   const emit = (s: SaveState) => {
     state = s;
@@ -35,12 +36,19 @@ export function createSaveTracker(stallMs = STALL_MS) {
     if (pending > 0) emit({ status: 'saving', pending });
     else if (stalled > 0) emit({ status: 'error', message: new WriteStalledError().message, at: new Date() });
     else if (lastError) emit(lastError);
-    else emit({ status: 'saved', at: new Date() });
+    else if (hadSaved) emit({ status: 'saved', at: new Date() });
+    else emit({ status: 'idle' });
   };
   return {
     get: () => state,
     get pending() {
       return pending + stalled;
+    },
+    clearError() {
+      if (lastError || state.status === 'error') {
+        lastError = null;
+        settleState();
+      }
     },
     subscribe(l: Listener) {
       listeners.add(l);
@@ -67,11 +75,17 @@ export function createSaveTracker(stallMs = STALL_MS) {
       try {
         const v = await work;
         finish();
+        hadSaved = true;
         lastError = null;
         settleState();
         return v;
       } catch (e) {
         finish();
+        // L20: Validation errors stay inline on the form and never leak into the global save banner.
+        if (classifyError(e) === 'validation') {
+          settleState();
+          throw e;
+        }
         lastError = { status: 'error', message: friendlyMessage(e), at: new Date() };
         if (pending > 0) emit({ status: 'saving', pending });
         else emit(lastError);

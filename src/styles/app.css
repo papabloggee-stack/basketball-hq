@@ -600,7 +600,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .step-box { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
 .step-list { gap: 4px; margin: 0 0 var(--space-2); }
 .step-row { display: flex; align-items: center; gap: var(--space-2); min-height: 48px; padding: 2px 0; }
-.step-row.done .step-label span { text-decoration: line-through; color: var(--color-text-tertiary); }
+.step-row.done .step-label span { opacity: 0.65; color: var(--color-text-tertiary); }
 .step-label { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; justify-content: flex-start; background: transparent; border: 0; padding: 0; text-align: left; color: var(--color-text-primary); font-size: var(--type-body-size); }
 .step-add-row { display: flex; gap: var(--space-2); align-items: center; }
 .step-add-row input { flex: 1; min-width: 0; }

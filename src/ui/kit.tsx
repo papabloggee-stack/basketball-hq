@@ -3,30 +3,85 @@ import { validateSetSize } from '../domain/court';
 import { parseTime24 } from '../domain/workouts';
 import { X } from './icons';
 
-/** Bottom sheet (Android Back closes it via a pushed history entry). */
-export function Sheet(props: { title: string; onClose: () => void; children: ReactNode; testId?: string }) {
+/**
+ * Bottom sheet (Android Back closes it via a pushed history entry).
+ * When dirty=true, closing via scrim, X, or Back asks Keep draft / Keep editing / Discard changes
+ * so user input is never silently lost (SPEC §15, AUDIT L9-L11, L19).
+ */
+export function Sheet(props: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  testId?: string;
+  dirty?: boolean;
+  onKeepDraft?: () => void;
+  onDiscard?: () => void;
+  keepDraftLabel?: string;
+}) {
   const closed = useRef(false);
+  const dirtyRef = useRef(!!props.dirty);
+  dirtyRef.current = !!props.dirty;
+  const [asking, setAsking] = useState(false);
+
+  const requestClose = () => {
+    if (dirtyRef.current) {
+      setAsking(true);
+      return;
+    }
+    props.onClose();
+  };
+
   useEffect(() => {
     history.pushState({ bhqSheet: true }, '');
-    const onPop = () => { closed.current = true; props.onClose(); };
+    const onPop = () => {
+      if (dirtyRef.current) {
+        // Re-push history entry so sheet stays open while asking
+        history.pushState({ bhqSheet: true }, '');
+        setAsking(true);
+        return;
+      }
+      closed.current = true;
+      props.onClose();
+    };
     window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('popstate', onPop);
       if (!closed.current && history.state?.bhqSheet) {
-        // The popstate caused by this self-close must not close a sheet that opens in its place: swallow it once.
         window.addEventListener('popstate', (e) => e.stopImmediatePropagation(), { capture: true, once: true });
         history.back();
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
   return (
-    <div className="scrim" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
+    <div className="scrim" onClick={(e) => e.target === e.currentTarget && requestClose()} data-testid={props.testId ? `${props.testId}-scrim` : undefined}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={props.title} data-testid={props.testId}>
         <div className="grab" aria-hidden="true" />
-        <button type="button" className="icon-btn sheet-x" aria-label="Close" onClick={props.onClose} data-testid="sheet-close"><X size={24} aria-hidden="true" /></button>
+        <button type="button" className="icon-btn sheet-x" aria-label="Close" onClick={requestClose} data-testid="sheet-close"><X size={24} aria-hidden="true" /></button>
         <h2>{props.title}</h2>
         {props.children}
+        {asking && (
+          <div className="scrim center" style={{ zIndex: 70 }} onClick={(e) => e.stopPropagation()} data-testid="unsaved-sheet-prompt">
+            <div className="dialog" role="alertdialog" aria-modal="true" aria-label="Unsaved changes">
+              <h2>Keep your draft?</h2>
+              <p>You have unsaved changes in {props.title}. You can keep them as a draft on this phone or discard them.</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+                {props.onKeepDraft && (
+                  <button type="button" className="btn primary" data-testid="unsaved-keep-draft" onClick={() => { setAsking(false); props.onKeepDraft!(); }}>
+                    {props.keepDraftLabel ?? 'Keep draft'}
+                  </button>
+                )}
+                <button type="button" className="btn secondary" data-testid="unsaved-keep-editing" onClick={() => setAsking(false)}>
+                  Keep editing
+                </button>
+                <button type="button" className="btn ghost danger-text" data-testid="unsaved-discard" onClick={() => { setAsking(false); if (props.onDiscard) props.onDiscard(); else props.onClose(); }}>
+                  Discard changes
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -60,16 +115,42 @@ export function EmptyState(props: { title: string; body: string; children?: Reac
   );
 }
 
-/** Auto-hides after 6 s (PIXEL: "Undo for 6 s"). */
+/** Auto-hides after 6 s (SPEC §15: "toast 6s"). */
 export function Toast(props: { text: string; actionLabel?: string; onAction?: () => void; onDone?: () => void; testId?: string }) {
   const [gone, setGone] = useState(false);
-  useEffect(() => { setGone(false); const t = window.setTimeout(() => { setGone(true); props.onDone?.(); }, 5500); return () => window.clearTimeout(t); }, [props.text]);
+  useEffect(() => { setGone(false); const t = window.setTimeout(() => { setGone(true); props.onDone?.(); }, 6000); return () => window.clearTimeout(t); }, [props.text]);
   if (gone) return null;
   return (
     <div className="toast" role="status" data-testid={props.testId}>
       <span>{props.text}</span>
       {props.actionLabel && <button type="button" className="ghost" onClick={props.onAction}>{props.actionLabel}</button>}
     </div>
+  );
+}
+
+/** Quiet inline hint shown beneath a disabled primary button (SPEC §15 / AUDIT L10, L13). */
+export function DisabledHint(props: { reason: string | null; onFocusField?: () => void; testId?: string }) {
+  if (!props.reason) return null;
+  return (
+    <button
+      type="button"
+      className="meta"
+      data-testid={props.testId ?? 'disabled-reason'}
+      onClick={props.onFocusField}
+      style={{
+        background: 'transparent',
+        border: 0,
+        padding: '4px 0',
+        margin: 0,
+        textAlign: 'left',
+        color: 'var(--v3-text-tertiary)',
+        fontSize: 'var(--v3-label-size)',
+        cursor: props.onFocusField ? 'pointer' : 'default',
+        minHeight: 28,
+      }}
+    >
+      {props.reason}
+    </button>
   );
 }
 

@@ -1,5 +1,8 @@
 import { createContext, useEffect, useState, type ReactNode } from 'react';
 import type { BhqDb } from '../db/db';
+import { saveTracker } from '../db/saveTracker';
+import { clearGlobalToast, useGlobalToast } from './drafts';
+import { Toast } from './kit';
 import { isLocalDate, todayLocal } from '../domain/dates';
 import type { ShotCategory } from '../domain/types';
 import { useAppUpdate } from '../pwa/useUpdate';
@@ -85,10 +88,12 @@ export function App({ db }: { db: BhqDb }) {
   const [dbGone, setDbGone] = useState(false);
   const [share, setShare] = useState<{ workoutId?: string } | null>(null);
   const upd = useAppUpdate();
+  const globalToast = useGlobalToast();
   useEffect(() => { setCourtMode(getCourtMode()); }, []);
 
   useEffect(() => {
     const onHash = () => {
+      saveTracker.clearError();
       const r = parseRoute(location.hash);
       setRoute(r);
       if (r.parts[0] === 'train' && r.parts[1] === 'schedule' && isLocalDate(r.parts[2])) setDate(r.parts[2]);
@@ -106,6 +111,7 @@ export function App({ db }: { db: BhqDb }) {
     const normalized = path.startsWith('/') ? path : `/${path}`;
     if (replace) history.replaceState(null, '', `#${normalized}`);
     else location.hash = normalized;
+    saveTracker.clearError();
     const r = parseRoute(location.hash);
     setRoute(r);
     if (r.parts[0] === 'train' && r.parts[1] === 'schedule' && isLocalDate(r.parts[2])) setDate(r.parts[2]);
@@ -265,6 +271,7 @@ export function App({ db }: { db: BhqDb }) {
           </nav>
         )}
         {share && <ShareSheet workoutId={share.workoutId} onClose={() => setShare(null)} />}
+      {globalToast && <Toast key={globalToast.id} text={globalToast.text} actionLabel={globalToast.actionLabel} onAction={() => { globalToast.onAction?.(); clearGlobalToast(); }} onDone={clearGlobalToast} testId="global-toast" />}
       </div>
     </DbContext.Provider>
   );
