@@ -11,19 +11,20 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   await page.getByTestId('create-workout-submit').click();
   for (const n of ['Form shooting', 'Ballhandling']) {
     await page.getByTestId('builder-add-drill').click();
-    await page.getByTestId('picker-blank').click();
     await page.getByTestId('node-name').fill(n);
     if (n === 'Form shooting') {
-      await page.getByTestId('node-category').selectOption('mid');
+      await page.getByTestId('node-cat').selectOption('mid');
       await page.getByTestId('node-setsize').getByRole('button', { name: '15' }).click();
     } else {
-      await page.getByTestId('node-stats-reps').click();
-      await page.getByTestId('node-stats-rpe').click();
+      await page.getByTestId('node-kind-dribbling').click();
+      const statsGroup = page.getByRole('group', { name: 'Optional stats to record' });
+      await statsGroup.getByRole('button', { name: 'Reps' }).click();
+      await statsGroup.getByRole('button', { name: /RPE/ }).click();
     }
     await page.getByTestId('node-save').click();
     await waitSaved(page);
   }
-  const drills = page.getByTestId('builder-drill');
+  const drills = page.locator('[data-testid="builder-node"][data-depth="0"]');
   await expect(drills).toHaveCount(2);
   await expect(drills.first()).toContainText('15');
   // sub-drill, reorder, duplicate, delete w/ confirm
@@ -32,21 +33,21 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   await page.getByTestId('picker-blank').click();
   await page.getByTestId('node-name').fill('Left elbow');
   await page.getByTestId('node-save').click();
-  await expect(page.getByTestId('builder-subdrill')).toHaveCount(1);
-  await page.getByTestId('builder-drill').nth(1).getByTestId('node-menu').click();
+  await expect(page.locator('[data-testid="builder-node"][data-depth="1"]')).toHaveCount(1);
+  await drills.nth(1).getByTestId('node-menu').click();
   await page.getByTestId('node-up').click();
-  await expect(page.getByTestId('builder-drill').first()).toContainText('Ballhandling');
-  await page.getByTestId('builder-drill').first().getByTestId('node-menu').click();
+  await expect(drills.first()).toContainText('Ballhandling');
+  await drills.first().getByTestId('node-menu').click();
   await page.getByTestId('node-dup').click();
-  await expect(page.getByTestId('builder-drill')).toHaveCount(3);
-  await page.getByTestId('builder-drill').nth(1).getByTestId('node-menu').click();
+  await expect(drills).toHaveCount(3);
+  await drills.nth(1).getByTestId('node-menu').click();
   await page.getByTestId('node-del').click();
   await page.getByTestId('confirm-cancel').click();
-  await expect(page.getByTestId('builder-drill')).toHaveCount(3);
-  await page.getByTestId('builder-drill').nth(1).getByTestId('node-menu').click();
+  await expect(drills).toHaveCount(3);
+  await drills.nth(1).getByTestId('node-menu').click();
   await page.getByTestId('node-del').click();
   await page.getByTestId('confirm-ok').click();
-  await expect(page.getByTestId('builder-drill')).toHaveCount(2);
+  await expect(drills).toHaveCount(2);
   await waitSaved(page);
   await page.getByTestId('builder-save').click();
   await expect(page.getByTestId('workout-item')).toContainText('Shooting day');
@@ -95,12 +96,12 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
 
 test('per-drill set size chip shows and edits; Add to schedule warns on overlap but never blocks (Add anyway)', async ({ page }) => {
   await openApp(page, '/train/workouts');
-  await page.getByTestId('add-workout').click();
-  await page.getByTestId('builder-name').fill('Overlap test');
+  await page.getByTestId('new-workout-btn').click();
+  await page.getByTestId('new-workout-name').fill('Overlap test');
+  await page.getByTestId('create-workout-submit').click();
   await page.getByTestId('builder-add-drill').click();
-  await page.getByTestId('picker-blank').click();
   await page.getByTestId('node-name').fill('Spot shooting');
-  await page.getByTestId('node-category').selectOption('three');
+  await page.getByTestId('node-cat').selectOption('three');
   await page.getByTestId('node-save').click();
   const chip = page.getByTestId('node-size').first();
   await expect(chip).toContainText('10');

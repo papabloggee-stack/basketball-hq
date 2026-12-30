@@ -15,9 +15,8 @@ async function ramansWorkout(page: Page) {
   await page.getByTestId('create-workout-submit').click();
   for (const [name, cat, size] of [['3 point shots', 'three', '20'], ['Free throws', 'ft', '10']] as const) {
     await page.getByTestId('builder-add-drill').click();
-    await page.getByTestId('picker-blank').click();
     await page.getByTestId('node-name').fill(name);
-    await page.getByTestId('node-category').selectOption(cat);
+    await page.getByTestId('node-cat').selectOption(cat);
     await page.getByTestId('node-setsize').getByRole('button', { name: size }).click();
     await page.getByTestId('node-save').click();
     await waitSaved(page);

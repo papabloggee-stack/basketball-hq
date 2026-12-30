@@ -150,7 +150,7 @@
   .builder-count { margin: var(--space-2) 0 var(--space-1); }
   .tree .card.node { flex-wrap: nowrap; min-height: 52px; padding: 2px var(--space-1) 2px var(--space-3); }
   .tree .card.node.open, .tree .card.node.editing { flex-wrap: wrap; align-items: stretch; }
-  .tree .card.node.open > .editor, .tree .card.node.editing > .editor { width: 100%; flex-basis: 100%; min-width: 0; }
+  .tree .card.node.open > .inline-editor, .tree .card.node.open > .editor, .tree .card.node.editing > .inline-editor, .tree .card.node.editing > .editor { width: 100%; flex-basis: 100%; min-width: 0; }
   .tree .card.node .node-main { flex: 1 1 auto; padding: 4px 0; }
   .node-main .node-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .node-main > .meta { font-size: 12px; line-height: 14px; }
