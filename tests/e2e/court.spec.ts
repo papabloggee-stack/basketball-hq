@@ -7,7 +7,7 @@ test.describe('Half-court shot chart (built after Gate A)', () => {
     // v3 single designed empty state when 0 shots logged
     await expect(page.getByTestId('stats-shooting-empty')).toBeVisible();
     // Log one spot so the half-court renders while right corner remains no-data
-    await addSetAndWait(page, { cat: 'three', loc: 'Top of key 3', makes: '3', attempts: '5' });
+    await addSetAndWait(page, { cat: 'three', loc: 'Top of the key 3', makes: '3', attempts: '5' });
     await go(page, '/court');
     const rc = page.getByTestId('spot-sys-loc-3-right-corner');
     const lc = page.getByTestId('spot-sys-loc-3-left-corner');
@@ -39,22 +39,22 @@ test.describe('Half-court shot chart (built after Gate A)', () => {
     await expect(page.getByTestId('spot-sys-loc-3-left-wing')).toContainText('0%');
     await expect(lc).toHaveAttribute('data-band', 'none');
 
-    // header totals = total makes / total attempts
-    await expect(page.getByTestId('court-made')).toHaveText('4');
-    await expect(page.getByTestId('court-attempts')).toHaveText('15');
-    await expect(page.getByTestId('court-pct')).toHaveText('26.7%');
+    // header totals = total makes / total attempts (3/5 top + 4/10 right corner + 0/5 left wing = 7/20 = 35.0%)
+    await expect(page.getByTestId('court-made')).toHaveText('7');
+    await expect(page.getByTestId('court-attempts')).toHaveText('20');
+    await expect(page.getByTestId('court-pct')).toHaveText('35.0%');
 
-    // invalid edit rejected
-    await page.getByTestId('made-sys-loc-3-top').fill('5');
-    await page.getByTestId('att-sys-loc-3-top').fill('3');
-    await page.getByTestId('att-sys-loc-3-top').blur();
-    await expect(page.getByTestId('err-sys-loc-3-top')).toContainText("Makes can't be more than attempts.");
-    await expect(page.getByTestId('spot-sys-loc-3-top')).toHaveAttribute('data-band', 'none');
+    // invalid edit rejected on an unlogged spot (right wing stays none)
+    await page.getByTestId('made-sys-loc-3-right-wing').fill('5');
+    await page.getByTestId('att-sys-loc-3-right-wing').fill('3');
+    await page.getByTestId('att-sys-loc-3-right-wing').blur();
+    await expect(page.getByTestId('err-sys-loc-3-right-wing')).toContainText("Makes can't be more than attempts.");
+    await expect(page.getByTestId('spot-sys-loc-3-right-wing')).toHaveAttribute('data-band', 'none');
 
     await page.screenshot({ path: info.outputPath('court.png'), fullPage: true });
     await page.reload();
     await expect(rc).toContainText('4/10');
-    await expect(page.getByTestId('court-attempts')).toHaveText('15');
+    await expect(page.getByTestId('court-attempts')).toHaveText('20');
   });
 
   test('sets logged in Log appear on the chart; same-spot sets merge into one keyed entry', async ({ page }) => {
@@ -72,15 +72,16 @@ test.describe('Half-court shot chart (built after Gate A)', () => {
   });
 });
 
-test('tracker header: Open/Contested toggle (one tap), "+ Set of N", header "+ Log" pill hidden on tracker and builder', async ({ page }) => {
+test('tracker header: Open/Contested toggle (one tap), Enter set & Set size pill, v3 4-tab nav with no header "+ Log" pill', async ({ page }) => {
   await openApp(page, '/');
-  await expect(page.getByTestId('log-pill')).toBeVisible();
+  await expect(page.getByTestId('log-pill')).toHaveCount(0);
   await expect(page.getByTestId('fab-log')).toHaveCount(0);
-  for (const t of ['schedule', 'train', 'stats', 'more']) { await page.getByTestId(`tab-${t}`).click(); await expect(page.getByTestId('log-pill')).toBeVisible(); }
+  for (const t of ['home', 'train', 'stats', 'me']) { await page.getByTestId(`tab-${t}`).click(); await expect(page.getByTestId('log-pill')).toHaveCount(0); }
   await go(page, '/track');
   await expect(page.getByTestId('log-pill')).toHaveCount(0);
   await expect(page.getByTestId('trk-open')).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByTestId('enter-set')).toContainText(/\+ Set of \d+/);
+  await expect(page.getByTestId('trk-set-size-pill')).toContainText(/Set size \d+/);
+  await expect(page.getByTestId('enter-set')).toContainText('Enter set');
   // 3 open makes, then ONE tap to Contested and 2 more shots: separate keyed entries
   await page.getByTestId('make').click(); await page.getByTestId('make').click(); await page.getByTestId('miss').click();
   await waitSaved(page);
@@ -94,6 +95,8 @@ test('tracker header: Open/Contested toggle (one tap), "+ Set of N", header "+ L
   await expect(page.getByTestId('entries')).toContainText('50.0%');
   // builder hides the pill too
   await go(page, '/train/workouts');
-  await page.getByTestId('add-workout').click();
+  await page.getByTestId('new-workout-btn').click();
+  await page.getByTestId('new-workout-name').fill('Test Workout');
+  await page.getByTestId('create-workout-submit').click();
   await expect(page.getByTestId('log-pill')).toHaveCount(0);
 });

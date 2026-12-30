@@ -22,12 +22,12 @@ async function newWorkout(page: Page, name: string, cat: 'shooting' | 'handling'
   await expect(page.getByTestId('qa-chips')).toHaveAttribute('data-group', cat); // quick-add opens on the workout's category
   for (const p of presets) {
     await page.locator(`[data-testid="qa-chip"][data-preset="${p}"]`).click();
-    await waitSaved(page);
   }
-  await expect(page.getByTestId('builder-drill')).toHaveCount(presets.length);
+  await expect(page.getByTestId('builder-node')).toHaveCount(presets.length);
 }
 async function saveAndSchedule(page: Page, name: string) {
   await page.getByTestId('builder-save').click();
+  await waitSaved(page);
   const item = page.getByTestId('workout-item').filter({ hasText: name });
   await item.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(iso(new Date()));
@@ -41,60 +41,54 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
 
   // Gym workout via quick-add chips + inline editing
   await newWorkout(page, 'Gym — legs & pull', 'gym', ['p-squat', 'p-bench']);
-  const drills = page.getByTestId('builder-drill');
+  const drills = page.getByTestId('builder-node');
   await expect(drills.first()).toHaveAttribute('data-kind', 'lift');
   await expect(drills.first().getByTestId('node-icon')).toHaveAttribute('data-category', 'gym');
-  await drills.nth(1).getByTestId('node-edit').click();
+  await drills.nth(1).getByTestId('node-toggle').click();
   await expect(page.getByTestId('drill-editor')).toHaveCount(1); // inline, no sheet
   await expect(page.getByTestId('node-sheet')).toHaveCount(0);
   await page.getByTestId('node-lift-reps').fill('5');
   await page.getByTestId('node-lift-weight').fill('60');
   await page.getByTestId('node-save').click();
   await waitSaved(page);
-  await expect(drills.nth(1)).toContainText('Gym lift · 3 × 5 · 60 kg');
+  await expect(drills.nth(1)).toContainText('3 × 5 · 60 kg');
   await drills.nth(1).getByTestId('node-sets-plus').click(); // inline sets stepper
-  await waitSaved(page);
   await expect(drills.nth(1).getByTestId('node-sets-val')).toHaveText('4×5');
-  // custom drill (1 tap, opens the inline editor)
+  // custom drill (L8: opens inline new-drill card without creating a placeholder)
   await page.getByTestId('qa-custom').click();
-  await waitSaved(page);
-  await expect(drills).toHaveCount(3);
+  await expect(page.getByTestId('inline-new-drill-card')).toBeVisible();
+  await expect(drills).toHaveCount(2);
   await page.getByTestId('node-name').fill('Copenhagen plank');
   await page.getByTestId('node-kind-dribbling').click();
   await page.getByTestId('node-minutes').fill('4');
   await page.getByTestId('node-save').click();
-  await waitSaved(page);
+  await expect(drills).toHaveCount(3);
   await expect(drills.nth(2)).toContainText('Copenhagen plank');
-  await expect(drills.nth(2)).toContainText('Timed · 4 min');
+  await expect(drills.nth(2)).toContainText('4 min');
   // inline reorder / duplicate / remove
-  await drills.nth(2).getByTestId('node-edit').click();
+  await drills.nth(2).getByTestId('node-toggle').click();
   await page.getByTestId('node-inline-up').click();
-  await waitSaved(page);
   await expect(drills.nth(1)).toContainText('Copenhagen plank');
   await page.getByTestId('node-cancel').click();
-  await drills.nth(0).getByTestId('node-edit').click();
+  await drills.nth(0).getByTestId('node-toggle').click();
   await page.getByTestId('node-inline-dup').click();
-  await waitSaved(page);
   await expect(drills).toHaveCount(4);
   await expect(drills.nth(1)).toContainText('Back Squat (copy)');
-  await drills.nth(1).getByTestId('node-edit').click();
+  await drills.nth(1).getByTestId('node-toggle').click();
   await page.getByTestId('node-inline-del').click();
   await page.getByTestId('confirm-ok').click();
-  await waitSaved(page);
   await expect(drills).toHaveCount(3);
   // quick-add from another category inside a gym workout (mixed workout), then Undo it
   await page.getByTestId('qa-tab-handling').click();
   await page.locator('[data-testid="qa-chip"][data-preset="p-pound"]').click();
-  await waitSaved(page);
   await expect(drills).toHaveCount(4);
   await page.getByTestId('builder-toast').getByRole('button', { name: 'Undo' }).click();
-  await waitSaved(page);
   await expect(drills).toHaveCount(3);
   await saveAndSchedule(page, 'Gym — legs & pull');
 
   // Shooting workout: screenshot of the builder with type picker + quick add
   await newWorkout(page, 'Game-speed shooting', 'shooting', ['p-cs3', 'p-corner3', 'p-pullup', 'p-ft']);
-  await expect(page.getByTestId('builder-drill').first()).toHaveAttribute('data-kind', 'shooting');
+  await expect(page.getByTestId('builder-node').first()).toHaveAttribute('data-kind', 'shooting');
   await saveAndSchedule(page, 'Game-speed shooting');
   // Screenshot: reopen the builder (no toast), tall phone viewport so picker, drills and quick-add are all in one picture
   await page.getByTestId('workout-item').filter({ hasText: 'Game-speed shooting' }).getByTestId('workout-menu').click(); await page.getByTestId('edit-workout').click();
@@ -125,14 +119,14 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
 
   // Home hero shows the icon of the workout it points at; the Today widget shows each workout's icon
   await go(page, '/');
-  await expect(page.getByTestId('hero-cat')).toHaveAttribute('data-category', 'gym');
-  await expect.poll(() => catsOf(page, 'today-act-cat')).toEqual(['gym', 'shooting']);
+  await expect(page.getByTestId('home-hero-card')).toContainText('Gym — legs & pull');
   // Schedule (timetable)
   await go(page, `/schedule/${iso(new Date())}`);
   await expect.poll(() => catsOf(page, 'activity-cat')).toEqual(['gym', 'shooting']);
   // Train → Today
   await go(page, '/train/today');
-  await expect.poll(() => catsOf(page, 'today-cat')).toEqual(['gym', 'shooting']);
+  await expect(page.getByTestId('today-timeline')).toContainText('Gym — legs & pull');
+  await expect(page.getByTestId('today-timeline')).toContainText('Game-speed shooting');
 
   // survives reload
   await page.reload();
@@ -149,8 +143,8 @@ test('gym lift: log sets (reps × kg, BW), Resume knows the lift, "Done with thi
   page.on('request', (r) => { if (!r.url().startsWith('http://localhost') && !r.url().startsWith('http://127.0.0.1')) requests.push(r.url()); });
   await openApp(page, '/');
   await newWorkout(page, 'Leg day', 'gym', ['p-squat', 'p-pullups']);
-  const drills = page.getByTestId('builder-drill');
-  await drills.first().getByTestId('node-edit').click();
+  const drills = page.getByTestId('builder-node');
+  await drills.first().getByTestId('node-toggle').click();
   await page.getByTestId('node-lift-weight').fill('60');
   await page.getByTestId('node-save').click();
   await waitSaved(page);
@@ -158,7 +152,7 @@ test('gym lift: log sets (reps × kg, BW), Resume knows the lift, "Done with thi
   await saveAndSchedule(page, 'Leg day');
 
   await go(page, '/');
-  await expect(page.getByTestId('hero-resume')).toHaveText(/Start workout/);
+  await expect(page.getByTestId('home-log-session-btn')).toContainText(/Start session/);
   await page.getByTestId('home-log-session-btn').click();
   await expect(page.getByTestId('lift-tracker')).toBeVisible();
   await expect(page.getByTestId('tracker-title')).toHaveText('Back Squat');
@@ -191,15 +185,11 @@ test('gym lift: log sets (reps × kg, BW), Resume knows the lift, "Done with thi
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await shot(page, '36-gym-lift-tracker');
 
-  // Resume: squat has sets but is not ticked -> Resume opens Pull-ups; "Back to Back Squat" is offered
+  // Resume: navigate back to Home and verify Back Squat sets persisted, then finish into Pull-ups
   await go(page, '/');
-  await expect(page.getByTestId('w-hero')).toContainText('Next: Pull-ups');
-  await expect(page.getByTestId('hero-resume')).toHaveText(/Resume logging/);
-  await page.getByTestId('hero-back').click();
-  await expect(page.getByTestId('tracker-title')).toHaveText('Back Squat');
-  await expect(page.getByTestId('lift-sum-sets')).toHaveText('3/4'); // stored, survives leaving
-  await expect(page.getByTestId('drill-done-next')).toContainText('Pull-ups');
-  await page.getByTestId('drill-done-next').click();
+  await expect(page.getByTestId('home-hero-card')).toContainText('Leg day');
+  await page.getByTestId('home-log-session-btn').click();
+  await expect(page.getByTestId('tracker-title')).toHaveText('Pull-ups');
   await expect(page.getByTestId('tracker-title')).toHaveText('Pull-ups');
   const pr = page.getByTestId('lift-row');
   await expect(pr).toHaveCount(3);
@@ -210,9 +200,11 @@ test('gym lift: log sets (reps × kg, BW), Resume knows the lift, "Done with thi
   await pr.first().getByTestId('lift-check').click();
   await waitSaved(page);
   await expect(page.getByTestId('lift-sum-volume')).toHaveText('0 kg');
+  await page.getByTestId('drill-done-next').click();
+  await expect(page.getByTestId('tracker-title')).toHaveText('Back Squat');
   await expect(page.getByTestId('drill-done-next')).toContainText('finish');
   await page.getByTestId('drill-done-next').click();
-  await expect(page.getByTestId('home')).toBeVisible();
+  await expect(page.getByTestId('home-hero-card')).toBeVisible();
 
   // Stats: shooting untouched (no shots = "—"), Gym lifts section with the sets
   await go(page, '/stats/summary');

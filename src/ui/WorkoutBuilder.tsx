@@ -432,7 +432,7 @@ export function WorkoutBuilder(props: { templateId: string; back: () => void }) 
                   if (editing) { setEditKey(null); editingDraftRef.current = null; persistDraft({ editingKey: null, editingDraft: null }); }
                   else { setPendingNew(null); pendingDraftRef.current = null; setEditKey(n.key); persistDraft({ editingKey: n.key, pendingNew: null }); }
                 }} aria-expanded={editing} data-testid="node-toggle">
-                  <span className="node-title"><CategoryIcon category={group} size={18} /> <b>{n.name}</b></span>
+                  <span className="node-title"><span data-testid="node-icon" data-category={group}><CategoryIcon category={group} size={18} /></span> <b>{n.name}</b></span>
                   <span className="meta">{meta}{kids ? ` · ${kids} sub-drills` : ''}{n.statFields?.length ? ` · ${n.statFields.map((f) => STAT_LABEL[f]).join(', ')}` : ''}</span>
                 </button>
                 {kind === 'shooting' && n.category ? (

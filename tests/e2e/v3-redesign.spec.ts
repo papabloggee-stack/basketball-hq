@@ -227,8 +227,8 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await page.getByTestId('sleep-energy-4').click();
   await page.getByTestId('sleep-save').click();
   await waitSaved(page);
-  await expect(page.getByTestId('soreness-clear-badge')).toContainText('Soreness 2/5 · low');
-  await expect(page.getByTestId('sleep-chart-legend')).toContainText('≥8h goal met');
+  await expect(page.getByTestId('soreness-clear-badge')).toContainText('Soreness: Low · 2/5');
+  await expect(page.getByTestId('sleep-chart-legend')).toContainText('Hit 8h+ goal');
   await snap(page, '40-v3-14-recovery');
 
   await go(page, '/me/fuel');
@@ -254,4 +254,62 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await expect(page.getByTestId('home-hero-card')).toContainText('Guard Shooting & Finishing');
   await expect(page.getByTestId('home-recovery-pill')).toContainText('7h 45m');
   await snap(page, '40-v3-01-home');
+
+  // --- 11. v3.1 L1 Workout Builder draft + inline Add drill + Unsaved drill prompt (screens 28 & 29) ---
+  await go(page, '/train/workouts');
+  await page.getByTestId('new-workout-btn').click();
+  await page.getByTestId('new-workout-name').fill('Evening 3PT & Handle');
+  await page.getByTestId('create-workout-submit').click();
+  await page.getByTestId('builder-add-drill').click();
+  await expect(page.getByTestId('inline-new-drill-card')).toBeVisible();
+  await page.getByTestId('node-name').fill('Corner 3s off relocation');
+  await snap(page, '40-v3-28-builder-inline-drill');
+  // Tap Save workout while inline drill is unsaved -> screen 29 prompt appears!
+  await page.getByTestId('builder-save').click();
+  await expect(page.getByTestId('unsaved-drill-prompt')).toBeVisible();
+  await expect(page.getByTestId('unsaved-drill-prompt')).toContainText('Corner 3s off relocation');
+  await snap(page, '40-v3-29-unsaved-drill-prompt');
+  await page.getByTestId('unsaved-drill-add-and-save').click();
+  await expect(page.getByTestId('global-toast')).toContainText('Workout saved to library');
+  await expect(page.getByTestId('workout-item').filter({ hasText: 'Evening 3PT & Handle' })).toBeVisible();
+
+  // --- 12. v3.1 L15/L16/L17 Meal delete undo, Water clear undo, Sleep delete undo & L20 validation no-leak ---
+  await go(page, '/me/fuel');
+  await page.getByTestId('meal-delete').first().click();
+  await expect(page.getByTestId('meal-delete-toast')).toContainText('Meal deleted');
+  await page.getByTestId('meal-delete-toast').getByRole('button', { name: 'Undo' }).click();
+  await waitSaved(page);
+
+  await page.getByTestId('water-clear').click();
+  await expect(page.getByTestId('water-clear-toast')).toContainText('Water cleared');
+  await page.getByTestId('water-clear-toast').getByRole('button', { name: 'Undo' }).click();
+  await waitSaved(page);
+
+  await go(page, '/me/recovery');
+  await page.getByTestId('sleep-delete').click();
+  await expect(page.getByTestId('sleep-delete-toast')).toContainText('Sleep log deleted');
+  await page.getByTestId('sleep-delete-toast').getByRole('button', { name: 'Undo' }).click();
+  await waitSaved(page);
+
+  // L20: invalid sleep bedtime shows inline error and NEVER leaks global save-error to Log game
+  await page.getByTestId('sleep-bedtime').fill('99:99');
+  await page.getByTestId('sleep-save').click();
+  await expect(page.getByTestId('sleep-error')).toBeVisible();
+  await go(page, '/stats/games/log');
+  await expect(page.getByTestId('save-error')).toHaveCount(0);
+  await expect(page.getByTestId('glog-save-btn')).toBeDisabled();
+  await expect(page.getByTestId('glog-save-hint')).toContainText('Enter the opponent');
+
+  // --- 13. v3.1 Home Game-Day variant (01b) ---
+  await go(page, '/train/schedule');
+  await page.getByRole('button', { name: /Add activity/i }).click();
+  await page.getByTestId('add-activity-title').fill('League Game vs Dynamo U16');
+  await page.getByTestId('add-activity-time').fill('14:00');
+  await page.getByTestId('add-activity-save').click();
+  await waitSaved(page);
+  await go(page, '/');
+  await expect(page.getByTestId('home-gameday-hero')).toBeVisible();
+  await expect(page.getByTestId('home-gameday-checklist')).toContainText('Water bottle and kit packed');
+  await expect(page.getByTestId('home-pregame-pill')).toHaveCount(0);
+  await snap(page, '40-v3-01b-home-gameday');
 });
