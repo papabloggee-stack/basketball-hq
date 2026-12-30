@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { fitRadius, onCourt, performanceBand, spotState, spotStats, type SpotState, type SpotStat } from '../domain/court';
 import { todayLocal } from '../domain/dates';
-import { aggregate, formatPct } from '../domain/stats';
+import { aggregate, formatPct, isSmallSample } from '../domain/stats';
 import { CATEGORY_LABEL, type ShotCategory, type ShotEntry, type ShotLocation, type ShotType } from '../domain/types';
 import { kindOf, type DrillEntry, type Workout } from '../domain/workouts';
 import { LiftTracker } from './LiftTracker';
@@ -21,6 +21,16 @@ import { typesFor } from './LogScreen';
 import { buzz, getCourtMode, HAPTICS, setCourtMode, useSettings } from './settingsHooks';
 
 const CATS: ShotCategory[] = ['three', 'mid', 'finishing', 'ft'];
+
+/** v3.2 §16.2: finishing paint zones use short names Left / Middle / Right on the court and in the spot list. */
+export function shortSpotName(loc: { id: string; name: string }): string {
+  if (loc.id === 'sys-loc-fin-left' || /^paint left/i.test(loc.name)) return 'Left';
+  if (loc.id === 'sys-loc-fin-middle' || /^paint middle/i.test(loc.name)) return 'Middle';
+  if (loc.id === 'sys-loc-fin-right' || /^paint right/i.test(loc.name)) return 'Right';
+  return loc.name;
+}
+const GUARD_MS = 800;
+const FLASH_MS = 600;
 const PCT_LABEL: Record<ShotCategory, string> = { three: '3PT %', mid: 'MID %', finishing: 'FIN %', ft: 'FT %' };
 const PX = 3.5; // court units (2/ft) -> PIXEL viewBox px (7/ft)
 
@@ -103,6 +113,13 @@ function ShotTracker(props: TrackerProps) {
   const [err, setErr] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastAutoAdvanceRef = useRef<{ at: number; toId: string | null }>({ at: 0, toId: null });
+  const [guard, setGuard] = useState<{ until: number; name: string } | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const guardTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [, forceTick] = useState(0);
+  const guardActive = !!guard && Date.now() < guard.until;
 
   // Last session's spots for one-tap "Repeat last spots" (APEX §2)
   const lastSessionSpots = useLiveQuery(async () => {
@@ -167,14 +184,22 @@ function ShotTracker(props: TrackerProps) {
     setSetTaps(0);
     if (opts?.auto && target && target !== from) {
       lastAutoAdvanceRef.current = { at: Date.now(), toId: target };
+      const nm = spots.find((s) => s.location.id === target)?.location.name ?? '';
+      setGuard({ until: Date.now() + GUARD_MS, name: nm });
+      if (guardTimer.current) clearTimeout(guardTimer.current);
+      guardTimer.current = setTimeout(() => { setGuard(null); forceTick((n) => n + 1); }, GUARD_MS + 20);
+      setFlash(target);
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+      flashTimer.current = setTimeout(() => setFlash(null), FLASH_MS);
     }
     return spots.find((s) => s.location.id === target)?.location.name ?? null;
   };
   const onManualNextSpot = () => {
     const recent = lastAutoAdvanceRef.current;
+    // v3.2 §16.6: within 800ms of an auto-advance, Next spot is ignored (the button is dimmed and says "Moved to <spot>").
+    if (guard && Date.now() < guard.until) return;
     if (recent.toId && recent.toId === selected && setTaps === 0 && Date.now() - recent.at < 1500) {
       lastAutoAdvanceRef.current = { at: 0, toId: null };
-      showToast(`Already on ${sel?.location.name ?? 'next spot'}`);
       return;
     }
     lastAutoAdvanceRef.current = { at: 0, toId: null };
@@ -263,7 +288,13 @@ function ShotTracker(props: TrackerProps) {
   async function undo() {
     setErr(null);
     const r = await queue.undo().catch((e) => { setErr(friendlyMessage(e)); return null; });
-    if (r) { buzz(settings.vibration, HAPTICS.undo); setSetTaps((n) => Math.max(0, n - 1)); showToast(`Undone: ${r.label}`); }
+    if (r) {
+      buzz(settings.vibration, HAPTICS.undo);
+      setSetTaps((n) => Math.max(0, n - 1));
+      // v3.2 §16.6: undo returns the active spot to the spot that was undone.
+      if (r.key.locationId && spots.some((s) => s.location.id === r.key.locationId)) { setSelected(r.key.locationId); setGuard(null); lastAutoAdvanceRef.current = { at: 0, toId: null }; }
+      showToast(`Undone: ${r.label}`);
+    }
   }
   async function changeSetSize(n: number) {
     if (drillMode && props.drillEntryId) await setDrillEntrySetSize(db, props.drillEntryId, n);
@@ -283,7 +314,46 @@ function ShotTracker(props: TrackerProps) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const selAgg = sel?.agg;
+  // v3.2 §16.3: when the active spot changes, bring its court zone and list row into view between header and dock.
+  useEffect(() => {
+    if (!selected) return;
+    const t = window.setTimeout(() => revealActiveSpot(), 60);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, category]);
+
+  const revealActiveSpot = () => {
+    if (!selected) return;
+    const root = scrollRef.current;
+    if (!root) return;
+    const zone = root.querySelector<SVGElement>('[data-testid="spot-' + selected + '"]');
+    const rowEl = root.querySelector<HTMLElement>('[data-testid="spot-list-row-' + selected + '"]');
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = reduce ? 'auto' : 'smooth';
+    const rr = root.getBoundingClientRect();
+    // The top toast floats over the top of the scroll area; treat that strip as covered.
+    const toastEl = document.querySelector<HTMLElement>('[data-testid="tracker-toast"]');
+    const topLimit = Math.max(rr.top, toastEl ? toastEl.getBoundingClientRect().bottom + 4 : rr.top) + 4;
+    const bottomLimit = rr.bottom - 4;
+    const zb = zone?.getBoundingClientRect() ?? null;
+    const rb = rowEl?.getBoundingClientRect() ?? null;
+    const inside = (b: DOMRect | null) => !b || (b.top >= topLimit - 1 && b.bottom <= bottomLimit + 1);
+    if (inside(zb) && inside(rb)) return;
+    let delta = 0;
+    if (zb && rb && rb.bottom - zb.top <= bottomLimit - topLimit) {
+      // Both fit: scroll the minimum so both are visible.
+      if (rb.bottom > bottomLimit) delta = rb.bottom - bottomLimit;
+      if (zb.top - delta < topLimit) delta = zb.top - topLimit;
+    } else if (zb) {
+      if (zb.top < topLimit) delta = zb.top - topLimit;
+      else if (zb.bottom > bottomLimit) delta = zb.bottom - bottomLimit;
+    } else if (rb) {
+      delta = (rb.top + rb.bottom) / 2 - (topLimit + bottomLimit) / 2;
+    }
+    if (Math.abs(delta) > 1) root.scrollBy({ top: delta, behavior });
+  };
+
+
   void qState;
 
   // Finishing live split readout (APEX: watch right-hand 1-foot misses)
@@ -315,7 +385,8 @@ function ShotTracker(props: TrackerProps) {
             </div>
             <div>
               <div className="v3-eyebrow">{PCT_LABEL[category]}</div>
-              <div className="v3-stat-lg" style={{ marginTop: 4, color: '#86EFAC' }}>{formatPct(total.pct, 0)}</div>
+              <div className={`v3-stat-lg sum-pct-${spotState(category, total, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds })}`} data-testid="celebration-pct" style={{ marginTop: 4 }}>{formatPct(total.pct, 0)}</div>
+              {isSmallSample(total, settings.smallSampleThreshold) && <span className="tag">small sample</span>}
             </div>
           </div>
         </div>
@@ -333,6 +404,7 @@ function ShotTracker(props: TrackerProps) {
 
   return (
     <section className="screen tracker" aria-labelledby="trk-h">
+      <div className="tracker-scroll" ref={scrollRef} data-testid="tracker-scroll">
       <div className="card tracker-card">
         {drillBanner && (
           <div className="v3-drill-banner" role="status" data-testid="drill-complete-banner">
@@ -426,9 +498,12 @@ function ShotTracker(props: TrackerProps) {
         <div className="tiles" data-testid="tracker-summary">
           <div className="tile"><span className="stat-label">Made</span><b className="num" data-testid="sum-made">{total.makes}</b></div>
           <div className="tile"><span className="stat-label">Attempts</span><b className="num" data-testid="sum-att">{total.attempts}</b></div>
-          {(() => { const st = spotState(category, total, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds }); return <div className="tile"><span className="stat-label">{PCT_LABEL[category]}</span><b className={`num sum-pct-${st}`} data-testid="sum-pct" data-state={st}>{formatPct(total.pct)}</b></div>; })()}
+          {(() => { const st = spotState(category, total, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds }); return <div className="tile"><span className="stat-label">{PCT_LABEL[category]}</span><b className={`num sum-pct-${st}`} data-testid="sum-pct" data-state={st}>{formatPct(total.pct)}</b>{st === 'small' && <span className="tag small-hint" data-testid="sum-pct-small">small sample</span>}</div>; })()}
         </div>
-        <Court spots={spots} selected={selected} threshold={settings.smallSampleThreshold} thresholds={settings.perfThresholds} onSelect={selectSpot} />
+        {category === 'finishing' && <div className="v3-paint-eyebrow" data-testid="paint-heading">PAINT</div>}
+        <div className="v3-court-wrap">
+          <Court spots={spots} selected={selected} flash={flash} threshold={settings.smallSampleThreshold} thresholds={settings.perfThresholds} onSelect={selectSpot} />
+        </div>
         <p className="muted court-note" data-testid="court-orientation">Shooter’s view · hoop at top · your right = screen right. Grey hatched = under {settings.smallSampleThreshold} shots (a snapshot, not a skill rating). Dashed empty ring = nothing logged.</p>
         <Legend />
         <div className="v3-spot-list" data-testid="trk-spot-list" style={{ marginTop: 10 }}>
@@ -440,17 +515,17 @@ function ShotTracker(props: TrackerProps) {
             return (
               <div
                 key={s.location.id}
-                className={`v3-spot-list-row ${isSel ? 'selected' : ''}`}
+                className={`v3-spot-list-row ${isSel ? 'selected' : ''} ${flash === s.location.id ? 'flash' : ''}`}
                 onClick={() => selectSpot(s.location.id)}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && selectSpot(s.location.id)}
                 data-testid={`spot-list-row-${s.location.id}`}
               >
-                <span className="v3-spot-list-name">{s.location.name}</span>
+                <span className="v3-spot-list-name">{shortSpotName(s.location)}</span>
                 <span className="num">{s.agg.makes}</span>
                 <span className="num">{s.agg.attempts}</span>
-                <span className="num">{s.agg.attempts > 0 ? formatPct(s.agg.pct, 0) : '—'}</span>
+                <span className={`num sum-pct-${spotState(category, s.agg, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds })}`}>{s.agg.attempts > 0 ? formatPct(s.agg.pct, 0) : '—'}</span>
                 <button
                   type="button"
                   className="icon-btn"
@@ -486,7 +561,7 @@ function ShotTracker(props: TrackerProps) {
               <SpotRow key={`${s.location.id}|${date}|${props.drillEntryId ?? ''}|${category}`} s={s} rows={rowsByLoc.get(s.location.id) ?? NO_ROWS}
                 selected={selected === s.location.id} onSelect={selectSpot} keyFor={keyFor} queue={queue} threshold={settings.smallSampleThreshold} />
             ))}
-            <tr className="total"><td>Total</td><td className="num">{total.makes}</td><td className="num">{total.attempts}</td><td className="num">{formatPct(total.pct)}</td></tr>
+            <tr className="total"><td>Total</td><td className="num">{total.makes}</td><td className="num">{total.attempts}</td><td className={`num sum-pct-${spotState(category, total, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds })}`}>{formatPct(total.pct)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -496,6 +571,7 @@ function ShotTracker(props: TrackerProps) {
       )}
 
       {err && <div className="banner danger" role="alert" data-testid="tracker-error">{err}{queue.failedCount > 0 && <button type="button" className="ghost" onClick={() => queue.retryFailed()}>Retry</button>}</div>}
+      </div>
 
       <div className="quickbar v3-tracker-dock" data-testid="quickbar">
         {category === 'finishing' && (
@@ -530,15 +606,15 @@ function ShotTracker(props: TrackerProps) {
             </button>
           </div>
         )}
-        <div className="qb-row1">
-          <MapPin size={18} aria-hidden="true" />
-          <span className="qb-loc" data-testid="qb-location">{sel?.location.name ?? 'Pick a spot'}</span>
-          <span className="muted v3-mono" style={{ fontSize: 12 }}>
-            {category === 'finishing'
-              ? `${hand} · ${takeoff} · ${contested ? 'Contested' : 'Open'}`
-              : `${setTaps} / ${setSize} in set`}
+        <div className="qb-row1 v3-now-row">
+          <MapPin size={16} aria-hidden="true" />
+          <span className="qb-loc v3-now" data-testid="qb-location" key={selected ?? 'none'}>
+            <span className="v3-now-prefix">NOW:</span>{' '}
+            {sel ? (category === 'finishing'
+              ? `${shortSpotName(sel.location).toUpperCase()} · ${hand} · ${takeoff.toUpperCase()} · ${contested ? 'CONTESTED' : 'OPEN'}`
+              : `${sel.location.name.toUpperCase()}`) : 'PICK A SPOT'}
           </span>
-          <span className="qb-res num" data-testid="qb-result">{selAgg && selAgg.attempts > 0 ? `${selAgg.makes}/${selAgg.attempts} · ${formatPct(selAgg.pct, 0)}` : 'Not logged'}</span>
+          <span className="muted v3-mono v3-now-count">{setTaps} / {setSize} in set</span>
         </div>
         <div className="v3-tap-pair">
           <button type="button" className="v3-tap-miss miss" onClick={() => tap('miss')} disabled={!sel} data-testid="miss">MISS</button>
@@ -547,7 +623,7 @@ function ShotTracker(props: TrackerProps) {
         <div className="v3-util-row v3-util-3tier">
           <button type="button" className="btn ghost sm v3-util-undo" style={{ opacity: queue.canUndo ? 0.9 : 0.4 }} onClick={undo} disabled={!queue.canUndo} data-testid="undo"><Undo2 size={16} aria-hidden="true" /> Undo</button>
           <button type="button" className="btn secondary sm v3-util-enter" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={16} aria-hidden="true" /> Enter set</button>
-          <button type="button" className="btn secondary sm v3-util-next" onClick={onManualNextSpot} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={16} aria-hidden="true" /></button>
+          <button type="button" className={`btn secondary sm v3-util-next ${guardActive ? 'guarded' : ''}`} onClick={onManualNextSpot} disabled={!sel} aria-disabled={guardActive || !sel} data-guarded={guardActive ? 'true' : 'false'} data-testid="next-spot">{guardActive ? `Moved to ${guard!.name}` : <>Next spot <ChevronRight size={16} aria-hidden="true" /></>}</button>
         </div>
         {drillMode && drill && (
           <div className={`qb-row4 ${drill.completed ? 'has-untick' : ''}`}>
@@ -593,7 +669,7 @@ const GLYPH: Record<'high' | 'mid' | 'low', string> = {
 };
 
 export const Court = memo(CourtImpl);
-function CourtImpl(props: { spots: SpotStat[]; selected: string | null; threshold: number; thresholds: import('../domain/types').PerfThresholds; onSelect: (id: string) => void; dense?: boolean }) {
+function CourtImpl(props: { spots: SpotStat[]; selected: string | null; flash?: string | null; threshold: number; thresholds: import('../domain/types').PerfThresholds; onSelect: (id: string) => void; dense?: boolean }) {
   const shown = props.spots.filter((s) => onCourt(s.location));
   const pts = shown.map((s) => ({ x: s.location.courtX! * PX, y: s.location.courtY! * PX }));
   const r = fitRadius(pts, props.dense ? 21 : 29, 14, 2);
@@ -638,12 +714,14 @@ function CourtImpl(props: { spots: SpotStat[]; selected: string | null; threshol
                 <text y={r * 0.5} className="spot-ma" textAnchor="middle" style={{ fontSize: `${Math.max(9, r * 0.4)}px` }}>{s.agg.makes}/{s.agg.attempts}</text>
               </>
             )}
+            {props.flash === s.location.id && <circle r={r + 7} className="spot-flash" data-testid="spot-flash" />}
             {(st === 'high' || st === 'mid' || st === 'low') && <path d={GLYPH[st]} transform={`translate(${r * 0.78} ${-r * 0.78})`} className="spot-glyph" />}
             {!props.dense && (() => {
-              const isFinLeft = s.location.id === 'sys-loc-fin-left' || (s.category === 'finishing' && (s.location.courtX ?? 50) < 46);
-              const isFinRight = s.location.id === 'sys-loc-fin-right' || (s.category === 'finishing' && (s.location.courtX ?? 50) > 54);
-              if (isFinLeft) return <text x={-(r + 6)} y={4} className="spot-name" textAnchor="end">{s.location.name}</text>;
-              if (isFinRight) return <text x={r + 6} y={4} className="spot-name" textAnchor="start">{s.location.name}</text>;
+              if (s.category === 'finishing') {
+                const sn = shortSpotName(s.location);
+                // Left / Right sit above their circles (below would collide with Middle); Middle sits below its circle.
+                return <text y={sn === 'Middle' ? r + 15 : -(r + 8)} className="spot-name" textAnchor="middle">{sn}</text>;
+              }
               return <text y={r + 14} className="spot-name" textAnchor="middle">{s.location.name}</text>;
             })()}
           </g>

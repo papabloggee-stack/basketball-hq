@@ -953,3 +953,38 @@ select.v3-trk-ctrl {
   align-items: center;
   justify-content: center;
 }
+
+/* ---------- v3.2 polish (SPEC §16) ---------- */
+/* §16.1 no horizontal overflow on the app shell */
+html, body, #root { overflow-x: clip; max-width: 100%; }
+.shell, .shell main, .screen { overflow-x: clip; max-width: 100%; }
+.shell main { min-width: 0; }
+
+/* §16.3 tracker: the logger dock is a flex sibling below its own scroll area, so it never covers content */
+.shell.full:has(.tracker) { height: 100dvh; min-height: 0; padding-bottom: 0; display: flex; flex-direction: column; overflow: hidden; }
+.shell.full:has(.tracker) main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.tracker { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-bottom: 0 !important; position: relative; }
+.tracker-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: clip; padding-bottom: 16px; -webkit-overflow-scrolling: touch; }
+.quickbar.v3-tracker-dock { position: relative !important; left: auto; right: auto; bottom: auto; flex: 0 0 auto; margin: 0 -4px; padding: 8px 4px max(10px, env(safe-area-inset-bottom)); }
+.shell.full .tracker .toast { position: absolute; top: 8px; bottom: auto; left: 12px; right: 12px; }
+.v3-now-row { gap: 6px; }
+.v3-now { flex: 1 1 auto; min-width: 0; font-size: 15px !important; line-height: 20px; letter-spacing: 0.02em; color: var(--v3-accent, #FF6B1A); white-space: normal !important; overflow: visible !important; text-overflow: clip !important; animation: v3-now-in 200ms ease-out; }
+.v3-now-prefix { color: var(--v3-accent, #FF6B1A); }
+.v3-now-count { flex: 0 0 auto; font-size: 12px; white-space: nowrap; }
+@keyframes v3-now-in { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+.small-hint { display: block; font-size: 10.5px; }
+.v3-court-wrap { position: relative; }
+.v3-paint-eyebrow { position: absolute; top: 6px; left: 8px; z-index: 2; font-size: 10.5px; font-weight: 700; letter-spacing: 0.12em; color: var(--v3-text-tertiary, #8B95A7); }
+.v3-spot-list-row { position: relative; }
+.v3-spot-list-row.selected { background: var(--v3-accent-subtle); outline: none; box-shadow: inset 3px 0 0 var(--v3-accent, #FF6B1A); }
+.v3-spot-list-row.selected .v3-spot-list-name { color: var(--v3-accent, #FF6B1A); font-weight: 700; }
+.v3-spot-list-row.flash { animation: v3-row-flash 600ms ease-out; }
+@keyframes v3-row-flash { 0% { background: rgba(255, 107, 26, 0.45); } 100% { background: var(--v3-accent-subtle); } }
+.spot-flash { fill: none; stroke: #FF6B1A; stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: v3-zone-flash 600ms ease-out; }
+@keyframes v3-zone-flash { 0% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+.v3-util-next.guarded { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) {
+  .spot-flash { animation: none; opacity: 0.9; }
+  .v3-spot-list-row.flash, .v3-now { animation: none; }
+}
+.v3-paint-eyebrow { position: static; display: block; margin: 6px 0 -2px 4px; }
