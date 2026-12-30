@@ -189,10 +189,10 @@ describe('share text', () => {
     expect(text).toContain('Week: Mon 28 Dec 2026 – Sun 3 Jan 2027');
     expect(text).toContain('Nights logged: 4 of 7');
     expect(text).toContain('Average sleep: 7h 38m');
-    expect(text).toContain('Average bedtime: 23:23');
+    expect(text).toContain('Average lights out: 23:23');
     expect(text).toContain('Nights under 8h: 2 of 4');
     expect(text).toContain('- Tue 29 Dec: 23:30–06:30, 7h · quality 3/5 · soreness 3/5 · energy 3/5 · sore: Quads');
-    expect(text).toContain('Routine days with something done: 2 of 7 (3 items ticked)');
+    expect(text).toContain('Recovery routine: 2/7 days');
     expect(text).toContain('Scheduled stretch / mobility / recovery activities: 1 of 2 done');
     expect(text).toContain('Training days: 3 · workouts completed: 1');
   });
@@ -202,7 +202,7 @@ describe('share text', () => {
     expect(text).toContain('Days with meals logged: 3 of 7 · total meals: 8');
     expect(text).toContain('Dinners after 21:00: 2 (Mon 28 Dec 21:30, Tue 29 Dec 23:30)');
     expect(text).toContain('Dinners after 23:00: 1 (Tue 29 Dec 23:30) — dinners after 23:00 can hurt sleep');
-    expect(text).toContain('Average: 7 glasses/day');
+    expect(text).toContain('2000 ml (8 glasses)');
     expect(text).toContain('Training days: 3 · with a pre-workout meal: 1 · with a post-workout meal: 0');
     expect(text).toContain('- Mon 28 Dec: first 08:00 · last 21:30 · window 13h 30m');
     expect(text).toContain('13:00 Lunch: Rice, lentils, salad · 20 g protein (logged)');
@@ -253,7 +253,7 @@ describe('schema v3 (phase 2) keeps existing v2 data unchanged', () => {
     expect(await wellbeingTables(v3).sleepLogs.count()).toBe(1);
     await expect(saveSleepLog(v3, { date: '2026-12-30', bedtime: '7pm', wakeTime: '07:00', quality: 3, soreness: 2, energy: 3 }, t)).rejects.toThrow();
     await expect(saveSleepLog(v3, { date: '2026-12-30', bedtime: '23:00', wakeTime: '07:00', quality: 6, soreness: 2, energy: 3 }, t)).rejects.toThrow();
-    expect(await getRecoveryRoutine(v3)).toEqual(['Stretch', 'Mobility']);
+    expect(await getRecoveryRoutine(v3)).toEqual(['Stretch', 'Mobility', 'Phone off 30+ min before lights out']);
     await setRecoveryRoutine(v3, ['Stretch', 'Foam rolling', 'stretch'], t);
     expect(await getRecoveryRoutine(v3)).toEqual(['Stretch', 'Foam rolling']);
     await saveRecoveryCheckin(v3, '2026-12-30', [{ id: 'x', title: 'Stretch', done: true }], t);

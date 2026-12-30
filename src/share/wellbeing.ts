@@ -57,7 +57,7 @@ export function buildResetSummary(w: RecoveryWeek, ctx: Phase2Context = {}): str
     const targets = ctx.targets ?? PROPOSED_SLEEP_TARGETS;
     const lo = w.nights.filter((n) => lightsOutByTarget(n.bedtime, targetsFor(n.date, targets).lightsOut) === true).length;
     const wk = w.nights.filter((n) => wakeByTarget(n.wakeTime, targetsFor(n.date, targets).wake) === true).length;
-    const proposed = ctx.targets ? '' : ' (proposed default targets)';
+    const proposed = ctx.targets ? '' : ' (proposed defaults)';
     out.push(`Targets${proposed}: school nights lights out ${targets.schoolLightsOut}, wake ${targets.schoolWake} · weekends lights out ${targets.weekendLightsOut}, wake ${targets.weekendWake}`);
     out.push(`Lights out by target: ${lo}/${w.nightsLogged} nights logged · Woke by target: ${wk}/${w.nightsLogged} nights logged`);
     out.push(`Average quality: ${r1(w.avgQuality)}/5`);

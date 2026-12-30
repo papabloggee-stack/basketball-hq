@@ -180,7 +180,16 @@ export function WorkoutBuilder(props: { templateId: string; back: () => void }) 
 
   useEffect(() => {
     if (pendingNew) {
-      requestAnimationFrame(() => newCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      requestAnimationFrame(() => {
+        const card = newCardRef.current;
+        if (!card) return;
+        // Keep the editor's Cancel / Add drill buttons above the sticky Save workout bar (L2 at 360px).
+        const bar = document.querySelector<HTMLElement>('[data-testid="savebar"]');
+        const limit = (bar ? bar.getBoundingClientRect().top : window.innerHeight) - 12;
+        const cb = card.getBoundingClientRect();
+        if (cb.bottom > limit) window.scrollBy({ top: cb.bottom - limit, behavior: 'smooth' });
+        else if (cb.top < 64) window.scrollBy({ top: cb.top - 64, behavior: 'smooth' });
+      });
     }
   }, [pendingNew !== null]);
 

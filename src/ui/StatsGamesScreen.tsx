@@ -149,7 +149,7 @@ export function StatsGamesScreen(props: { go: (r: string) => void }) {
       {/* Secondary Per-20 Strip */}
       <div className="grid-4" style={{ gap: 8 }}>
         <div className="v3-card-quiet" style={{ padding: '10px 10px' }}>
-          <div className="v3-eyebrow">Rim cont.</div>
+          <div className="v3-eyebrow" style={{ whiteSpace: 'nowrap' }}>Rim C%</div>
           <div className="v3-stat-md" style={{ marginTop: 4 }}>
             {lastAgg.rimContPct != null ? `${Math.round(lastAgg.rimContPct)}%` : '—'}
           </div>
@@ -265,7 +265,7 @@ function TrendSvgChart(props: { points: { label: string; val: number }[]; goal: 
   const w = 340;
   const h = 132;
   const padL = 28;
-  const padR = 40; // room for the last x label (e.g. "Wed 30 Dec") centred on the last point
+  const padR = 16;
   const padT = 14;
   const padB = 24;
   const vals = props.points.map((p) => p.val);
@@ -308,7 +308,7 @@ function TrendSvgChart(props: { points: { label: string; val: number }[]; goal: 
       {props.points.map((p, i) => (
         <g key={i}>
           <circle cx={xAt(i)} cy={yAt(p.val)} r={i === props.points.length - 1 ? 4.5 : 3.2} fill="#FF6B1A" stroke="#07080A" strokeWidth="1.5" />
-          <text x={xAt(i)} y={h - 6} textAnchor="middle" fill={i === props.points.length - 1 ? '#F5F7FA' : '#687283'} fontSize="10">
+          <text x={xAt(i)} y={h - 6} textAnchor={props.points.length > 1 && i === 0 ? 'start' : props.points.length > 1 && i === props.points.length - 1 ? 'end' : 'middle'} fill={i === props.points.length - 1 ? '#F5F7FA' : '#687283'} fontSize="10">
             {p.label}
           </text>
         </g>
@@ -354,6 +354,22 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
   const [reflection, setReflection] = useState(savedDraft?.reflection ?? '');
 
   const hasChanges = !!(opponent.trim() || scoreUs.trim() || scoreThem.trim() || Number(pts) > 0 || coachFeedback.trim() || reflection.trim());
+  // L13: leaving with typed input asks Keep draft / Keep editing / Discard changes (input is already kept as a draft).
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  const guardRef = useRef(false);
+  guardRef.current = hasChanges || restored;
+  const allowLeave = useRef(false);
+  useEffect(() => {
+    const onBackClick = (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest?.('[data-testid="back"]');
+      if (!btn || !guardRef.current || allowLeave.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLeaveAsk(true);
+    };
+    document.addEventListener('click', onBackClick, true);
+    return () => document.removeEventListener('click', onBackClick, true);
+  }, []);
   useEffect(() => {
     if (hasChanges) {
       saveDraft<GameLogDraft>('log-game', {
@@ -484,7 +500,20 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
       <button type="button" className="btn primary wide v3-lg" disabled={!opponent.trim() || !result || !minutes.trim()} onClick={() => void onSave()} data-testid="glog-save-btn">
         Save game &amp; open 2-min check-in
       </button>
-      <DisabledHint reason={!opponent.trim() ? 'Enter the opponent' : !result ? 'Pick the result: W or L' : !minutes.trim() ? 'Enter your minutes played' : null} onFocusField={() => { if (!opponent.trim()) opponentRef.current?.focus(); }} testId="glog-save-hint" />
+      {leaveAsk && (
+        <div className="scrim center" style={{ zIndex: 70 }} data-testid="unsaved-sheet-prompt">
+          <div className="dialog" role="alertdialog" aria-modal="true" aria-label="Unsaved changes">
+            <h2>Keep your draft?</h2>
+            <p>You have unsaved changes in Log game. You can keep them as a draft on this phone or discard them.</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+              <button type="button" className="btn primary" data-testid="unsaved-keep-draft" onClick={() => { setLeaveAsk(false); allowLeave.current = true; props.go('/stats/games'); }}>Keep draft</button>
+              <button type="button" className="btn secondary" data-testid="unsaved-keep-editing" onClick={() => setLeaveAsk(false)}>Keep editing</button>
+              <button type="button" className="btn ghost danger-text" data-testid="unsaved-discard" onClick={() => { clearDraft('log-game'); setLeaveAsk(false); allowLeave.current = true; props.go('/stats/games'); }}>Discard changes</button>
+            </div>
+          </div>
+        </div>
+      )}
+      <DisabledHint reason={!opponent.trim() ? 'Enter the opponent' : !result ? 'Choose W or L' : !minutes.trim() ? 'Enter your minutes played' : null} onFocusField={() => { if (!opponent.trim()) opponentRef.current?.focus(); }} testId="glog-save-hint" />
     </section>
   );
 }

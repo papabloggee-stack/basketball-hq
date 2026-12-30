@@ -210,13 +210,13 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
                   Today&apos;s main session{activeWorkoutItem.activity.plannedStartMin != null ? ` · ${minutesToHhmm(activeWorkoutItem.activity.plannedStartMin)}` : ''}
                 </span>
                 {activeWorkoutItem.activity.plannedDurationMin != null && (
-                  <span className="v3-pill v3-mono">about {activeWorkoutItem.activity.plannedDurationMin} min</span>
+                  <span className="v3-pill v3-mono" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>about {activeWorkoutItem.activity.plannedDurationMin} min</span>
                 )}
               </div>
               <div>
                 <h2 className="v3-title-lg">{activeWorkoutItem.activity.title}</h2>
                 <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
-                  {activeWorkoutItem.workout.topLevel.length} planned drills · {activeWorkoutItem.workout.doneTop} of {activeWorkoutItem.workout.topLevel.length} completed
+                  {activeWorkoutItem.workout.topLevel.length} planned drill{activeWorkoutItem.workout.topLevel.length === 1 ? '' : 's'} · {activeWorkoutItem.workout.doneTop} of {activeWorkoutItem.workout.topLevel.length} completed
                 </div>
               </div>
               {activeWorkoutItem.workout.topLevel.length > 0 && (

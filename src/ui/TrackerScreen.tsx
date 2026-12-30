@@ -340,6 +340,13 @@ function ShotTracker(props: TrackerProps) {
     const inside = (b: DOMRect | null) => !b || (b.top >= topLimit - 1 && b.bottom <= bottomLimit + 1);
     if (inside(zb) && inside(rb)) return;
     let delta = 0;
+    // The active spot row must always be fully visible above the dock (finishing toggles make the dock taller).
+    if (rb && !inside(rb)) {
+      if (rb.bottom > bottomLimit) delta = rb.bottom - bottomLimit;
+      else if (rb.top < topLimit) delta = rb.top - topLimit;
+      if (Math.abs(delta) > 1) root.scrollBy({ top: delta, behavior });
+      return;
+    }
     if (zb && rb && rb.bottom - zb.top <= bottomLimit - topLimit) {
       // Both fit: scroll the minimum so both are visible.
       if (rb.bottom > bottomLimit) delta = rb.bottom - bottomLimit;
@@ -720,7 +727,10 @@ function CourtImpl(props: { spots: SpotStat[]; selected: string | null; flash?: 
               if (s.category === 'finishing') {
                 const sn = shortSpotName(s.location);
                 // Left / Right sit above their circles (below would collide with Middle); Middle sits below its circle.
-                return <text y={sn === 'Middle' ? r + 15 : -(r + 8)} className="spot-name" textAnchor="middle">{sn}</text>;
+                // Left / Right sit beside their circles (above collides with the zone bubble); Middle sits below its circle.
+                if (sn === 'Left') return <text x={-(r + 6)} y={4} className="spot-name" textAnchor="end">{sn}</text>;
+                if (sn === 'Right') return <text x={r + 6} y={4} className="spot-name" textAnchor="start">{sn}</text>;
+                return <text y={r + 15} className="spot-name" textAnchor="middle">{sn}</text>;
               }
               return <text y={r + 14} className="spot-name" textAnchor="middle">{s.location.name}</text>;
             })()}

@@ -1010,3 +1010,11 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
 .shell.full .tracker .toast { position: absolute; top: 8px; bottom: auto !important; }
 /* Recovery 1–5 rating buttons: at least 44px tap targets */
 .rating-row .chip, button.chip.rating-btn { min-width: 44px; min-height: 44px !important; height: 44px; justify-content: center; padding: 0 8px; font-size: 15px; }
+
+/* §17.1: every tab screen keeps its content above the bottom nav, including at 360px with 125% font. */
+.shell:not(.full) { padding-bottom: calc(var(--size-bottom-nav-h) + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom-min, 0px)) + 16px); }
+.shell:not(.full) main { padding-bottom: 16px; }
+.builder.builder-editor-open { padding-bottom: 260px; }
+/* Spot-list headers keep a gap at 125% font */
+.v3-spot-list-head, .v3-spot-list-row { grid-template-columns: minmax(0, 1fr) minmax(40px, max-content) minmax(40px, max-content) minmax(46px, max-content) 44px; }
+.v3-spot-list-head > span { white-space: nowrap; padding: 0 2px; }

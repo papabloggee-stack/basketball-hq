@@ -305,7 +305,7 @@ function WorkoutsTab({ go }: { go: (r: string) => void }) {
                       {hasDraft(workoutDraftKey(t.id)) && <span className="pill" data-testid="workout-draft-badge" style={{ fontSize: 11, padding: '2px 7px', color: 'var(--v3-accent-bright)', borderColor: 'var(--v3-accent-border)', flexShrink: 0 }}>Draft</span>}
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
-                      {t.nodes.length} drills · about {estimateMinutes(t.nodes)} min
+                      {t.nodes.length} drill{t.nodes.length === 1 ? '' : 's'} · about {estimateMinutes(t.nodes)} min
                     </div>
                   </div>
                 </button>
