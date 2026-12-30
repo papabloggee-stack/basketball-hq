@@ -452,8 +452,8 @@ button.v3-pill {
 }
 .v3-tl-row {
   display: grid;
-  grid-template-columns: 48px 16px 1fr;
-  gap: 8px;
+  grid-template-columns: 42px 14px minmax(0, 1fr);
+  gap: 6px;
   align-items: stretch;
 }
 .v3-tl-time {
@@ -496,10 +496,12 @@ button.v3-pill {
   background: var(--v3-bg-surface);
   border: 1px solid var(--v3-border-hairline);
   border-radius: var(--radius-lg);
-  padding: 13px 14px;
+  padding: 12px 10px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  overflow: hidden;
 }
 .v3-tl-card.live {
   background: var(--v3-bg-hero);
@@ -553,12 +555,30 @@ button.v3-pill {
   position: sticky;
   bottom: 0;
   margin-top: auto;
-  padding: 12px 0 max(16px, env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(7, 8, 10, 0) 0%, rgba(7, 8, 10, 0.96) 18%, rgba(7, 8, 10, 1) 100%);
+  padding: 10px 0 max(14px, env(safe-area-inset-bottom));
+  background: var(--v3-bg-canvas);
+  border-top: 1px solid var(--v3-border-hairline);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   z-index: 25;
+}
+.tracker .court {
+  max-height: 245px;
+  width: 100%;
+}
+.shell.full .toast {
+  top: calc(var(--size-header-h, 52px) + 8px);
+  bottom: auto;
+}
+.sum-pct-small, .sum-pct-none { color: var(--v3-text-secondary) !important; }
+.sum-pct-high { color: var(--v3-success) !important; }
+.sum-pct-mid { color: var(--v3-warning) !important; }
+.sum-pct-low { color: var(--v3-danger) !important; }
+.v3-pill.amber {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #FCD34D;
 }
 .v3-tap-pair {
   display: grid;
@@ -826,13 +846,15 @@ select.v3-trk-ctrl {
   color: var(--v3-text-primary);
 }
 .toggle2.v3-trk-ctrl {
-  padding: 3px;
+  padding: 0;
   flex-shrink: 0;
+  overflow: hidden;
 }
 .toggle2.v3-trk-ctrl button {
-  height: 36px;
-  min-height: 36px;
-  padding: 0 10px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -852,10 +874,16 @@ select.v3-trk-ctrl {
 }
 .v3-spot-list-head, .v3-spot-list-row {
   display: grid;
-  grid-template-columns: 1fr 44px 44px 48px 36px;
+  grid-template-columns: 1fr 40px 40px 46px 44px;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
+  padding: 2px 6px;
+}
+.v3-spot-list-row .icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
 }
 .v3-spot-list-head {
   font-size: var(--v3-eyebrow-size);

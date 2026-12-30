@@ -219,12 +219,16 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
               </div>
               {activeWorkoutItem.workout.topLevel.length > 0 && (
                 <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  {activeWorkoutItem.workout.topLevel.slice(0, 5).map((d) => (
-                    <span key={d.id} className={`v3-pill ${d.completed ? 'green' : ''}`}>
-                      {d.completed && <Check size={12} aria-hidden="true" />}
-                      {d.name}
-                    </span>
-                  ))}
+                  {activeWorkoutItem.workout.topLevel.slice(0, 5).map((d) => {
+                    const logged = activeWorkoutItem.workout!.drillShots[d.id];
+                    const hasLogged = !d.completed && !!logged && logged.attempts > 0;
+                    return (
+                      <span key={d.id} className={`v3-pill ${d.completed ? 'green' : hasLogged ? 'amber' : ''}`} data-logged={hasLogged ? 'true' : undefined}>
+                        {d.completed && <Check size={12} aria-hidden="true" />}
+                        {d.name}{hasLogged ? ` · ${logged.makes}/${logged.attempts}` : ''}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
               <button
@@ -233,7 +237,7 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
                 onClick={() => props.go(resumeRoute(activeWorkoutItem.workout!))}
                 data-testid="home-log-session-btn"
               >
-                <Play size={18} aria-hidden="true" /> {activeWorkoutItem.workout.doneTop > 0 && activeWorkoutItem.workout.doneTop < activeWorkoutItem.workout.topLevel.length ? 'Resume session' : 'Start session'}
+                <Play size={18} aria-hidden="true" /> {(activeWorkoutItem.workout.started || activeWorkoutItem.workout.doneTop > 0) && activeWorkoutItem.workout.doneTop < activeWorkoutItem.workout.topLevel.length ? 'Resume session' : 'Start session'}
               </button>
               <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)', paddingTop: 2 }}>
                 <span>

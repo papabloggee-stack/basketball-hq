@@ -114,8 +114,8 @@ function TodayTimeline({ go }: { go: (r: string) => void }) {
                   {idx < items.length - 1 && <span className="v3-tl-line" />}
                 </div>
                 <div className={`v3-tl-card ${isLive ? 'live' : isDone ? 'done' : ''}`}>
-                  <div className="row between" style={{ gap: 8 }}>
-                    <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <div className="row between" style={{ gap: 6, minWidth: 0 }}>
+                    <div className="row" style={{ gap: 8, minWidth: 0, flex: 1 }}>
                       <CategoryIcon category={cat} size={18} />
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

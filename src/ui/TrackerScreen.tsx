@@ -102,6 +102,7 @@ function ShotTracker(props: TrackerProps) {
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAutoAdvanceRef = useRef<{ at: number; toId: string | null }>({ at: 0, toId: null });
 
   // Last session's spots for one-tap "Repeat last spots" (APEX §2)
   const lastSessionSpots = useLiveQuery(async () => {
@@ -156,7 +157,7 @@ function ShotTracker(props: TrackerProps) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 6000);
   };
-  const nextSpot = (from = selected) => {
+  const nextSpot = (from = selected, opts?: { auto?: boolean }): string | null => {
     const base = spots.map((s) => s.location.id);
     const order = repeatOrder && repeatOrder.length ? [...repeatOrder.filter((id) => base.includes(id)), ...base.filter((id) => !repeatOrder.includes(id))] : base;
     const i = order.indexOf(from ?? '');
@@ -164,6 +165,30 @@ function ShotTracker(props: TrackerProps) {
     const target = after.find((id) => spots.find((s) => s.location.id === id)?.agg.attempts === 0 && id !== from) ?? after[0] ?? null;
     setSelected(target);
     setSetTaps(0);
+    if (opts?.auto && target && target !== from) {
+      lastAutoAdvanceRef.current = { at: Date.now(), toId: target };
+    }
+    return spots.find((s) => s.location.id === target)?.location.name ?? null;
+  };
+  const onManualNextSpot = () => {
+    const recent = lastAutoAdvanceRef.current;
+    if (recent.toId && recent.toId === selected && setTaps === 0 && Date.now() - recent.at < 1500) {
+      lastAutoAdvanceRef.current = { at: 0, toId: null };
+      showToast(`Already on ${sel?.location.name ?? 'next spot'}`);
+      return;
+    }
+    lastAutoAdvanceRef.current = { at: 0, toId: null };
+    nextSpot();
+  };
+  const selectHand = (nextHand: 'R' | 'L') => {
+    setHand(nextHand);
+    if (category === 'finishing') {
+      if (nextHand === 'L' && (!shotTypeId || shotTypeId === 'sys-type-layup-right')) {
+        setShotTypeId('sys-type-layup-left');
+      } else if (nextHand === 'R' && (!shotTypeId || shotTypeId === 'sys-type-layup-left')) {
+        setShotTypeId('sys-type-layup-right');
+      }
+    }
   };
 
   function applyRepeatLastSpots() {
@@ -188,8 +213,8 @@ function ShotTracker(props: TrackerProps) {
       const after = await db.shotEntries.where('date').equals(date).toArray();
       const a = aggregate(after.filter((r) => !r.deletedAt && r.locationId === sel.location.id && r.category === category && (drillMode ? r.drillEntryId === props.drillEntryId : r.drillEntryId === null && r.workoutId === null)));
       buzz(settings.vibration, HAPTICS.setComplete);
-      showToast(`${name} ${a.makes}/${a.attempts} saved`);
-      nextSpot(sel.location.id);
+      const nextName = nextSpot(sel.location.id, { auto: true });
+      showToast(nextName && nextName !== name ? `${name} ${a.makes}/${a.attempts} saved → ${nextName}` : `${name} ${a.makes}/${a.attempts} saved`);
     }
   }
   async function enterSet(makes: number | null) {
@@ -200,11 +225,12 @@ function ShotTracker(props: TrackerProps) {
       if (makes === null) {
         await queue.tap(keyFor(sel.location.id), { kind: 'clear' }, `Clear · ${sel.location.name}`);
         showToast(`${sel.location.name} cleared (no data)`);
+        nextSpot(sel.location.id, { auto: true });
       } else {
         await queue.tap(keyFor(sel.location.id), { kind: 'set', makes, attempts: setSize }, `Set · ${sel.location.name}`);
-        showToast(`${sel.location.name} ${makes}/${setSize} saved`);
+        const nextName = nextSpot(sel.location.id, { auto: true });
+        showToast(nextName && nextName !== sel.location.name ? `${sel.location.name} ${makes}/${setSize} saved → ${nextName}` : `${sel.location.name} ${makes}/${setSize} saved`);
       }
-      nextSpot(sel.location.id);
     } catch (e) { setErr(friendlyMessage(e)); }
   }
   /** Tick this drill and open the next one that is not done (or go back to Home when none is left). Replaces the history entry so Back doesn't walk through every drill. */
@@ -386,7 +412,7 @@ function ShotTracker(props: TrackerProps) {
           </div>
         )}
         <div className="v3-trk-controls" data-testid="trk-controls-row">
-          <select aria-label="Shot type" className="v3-trk-ctrl" value={shotTypeId} onChange={(e) => setShotTypeId(e.target.value)} data-testid="trk-type">
+          <select aria-label="Shot type" className="v3-trk-ctrl" value={shotTypeId} onChange={(e) => { const v = e.target.value; setShotTypeId(v); if (v === 'sys-type-layup-left') setHand('L'); else if (v === 'sys-type-layup-right') setHand('R'); }} data-testid="trk-type">
             <option value="">Shot type</option>
             {typeOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
@@ -400,7 +426,7 @@ function ShotTracker(props: TrackerProps) {
         <div className="tiles" data-testid="tracker-summary">
           <div className="tile"><span className="stat-label">Made</span><b className="num" data-testid="sum-made">{total.makes}</b></div>
           <div className="tile"><span className="stat-label">Attempts</span><b className="num" data-testid="sum-att">{total.attempts}</b></div>
-          <div className="tile"><span className="stat-label">{PCT_LABEL[category]}</span><b className="num accent" data-testid="sum-pct">{formatPct(total.pct)}</b></div>
+          {(() => { const st = spotState(category, total, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds }); return <div className="tile"><span className="stat-label">{PCT_LABEL[category]}</span><b className={`num sum-pct-${st}`} data-testid="sum-pct" data-state={st}>{formatPct(total.pct)}</b></div>; })()}
         </div>
         <Court spots={spots} selected={selected} threshold={settings.smallSampleThreshold} thresholds={settings.perfThresholds} onSelect={selectSpot} />
         <p className="muted court-note" data-testid="court-orientation">Shooter’s view · hoop at top · your right = screen right. Grey hatched = under {settings.smallSampleThreshold} shots (a snapshot, not a skill rating). Dashed empty ring = nothing logged.</p>
@@ -475,8 +501,8 @@ function ShotTracker(props: TrackerProps) {
         {category === 'finishing' && (
           <div className="v3-sticky-row" data-testid="finishing-sticky-toggles">
             <div className="v3-sticky-group" role="radiogroup" aria-label="Finishing hand">
-              <button type="button" role="radio" aria-checked={hand === 'R'} className={hand === 'R' ? 'on' : ''} onClick={() => setHand('R')} data-testid="fin-hand-r">R hand</button>
-              <button type="button" role="radio" aria-checked={hand === 'L'} className={hand === 'L' ? 'on' : ''} onClick={() => setHand('L')} data-testid="fin-hand-l">L hand</button>
+              <button type="button" role="radio" aria-checked={hand === 'R'} className={hand === 'R' ? 'on' : ''} onClick={() => selectHand('R')} data-testid="fin-hand-r">R hand</button>
+              <button type="button" role="radio" aria-checked={hand === 'L'} className={hand === 'L' ? 'on' : ''} onClick={() => selectHand('L')} data-testid="fin-hand-l">L hand</button>
             </div>
             <div className="v3-sticky-group" role="radiogroup" aria-label="Finishing takeoff">
               <button type="button" role="radio" aria-checked={takeoff === '1-foot'} className={takeoff === '1-foot' ? 'on' : ''} onClick={() => setTakeoff('1-foot')} data-testid="fin-takeoff-1">1-foot</button>
@@ -521,7 +547,7 @@ function ShotTracker(props: TrackerProps) {
         <div className="v3-util-row v3-util-3tier">
           <button type="button" className="btn ghost sm v3-util-undo" style={{ opacity: queue.canUndo ? 0.9 : 0.4 }} onClick={undo} disabled={!queue.canUndo} data-testid="undo"><Undo2 size={16} aria-hidden="true" /> Undo</button>
           <button type="button" className="btn secondary sm v3-util-enter" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={16} aria-hidden="true" /> Enter set</button>
-          <button type="button" className="btn secondary sm v3-util-next" onClick={() => nextSpot()} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={16} aria-hidden="true" /></button>
+          <button type="button" className="btn secondary sm v3-util-next" onClick={onManualNextSpot} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={16} aria-hidden="true" /></button>
         </div>
         {drillMode && drill && (
           <div className={`qb-row4 ${drill.completed ? 'has-untick' : ''}`}>
@@ -613,7 +639,13 @@ function CourtImpl(props: { spots: SpotStat[]; selected: string | null; threshol
               </>
             )}
             {(st === 'high' || st === 'mid' || st === 'low') && <path d={GLYPH[st]} transform={`translate(${r * 0.78} ${-r * 0.78})`} className="spot-glyph" />}
-            {!props.dense && <text y={r + 14} className="spot-name" textAnchor="middle">{s.location.name}</text>}
+            {!props.dense && (() => {
+              const isFinLeft = s.location.id === 'sys-loc-fin-left' || (s.category === 'finishing' && (s.location.courtX ?? 50) < 46);
+              const isFinRight = s.location.id === 'sys-loc-fin-right' || (s.category === 'finishing' && (s.location.courtX ?? 50) > 54);
+              if (isFinLeft) return <text x={-(r + 6)} y={4} className="spot-name" textAnchor="end">{s.location.name}</text>;
+              if (isFinRight) return <text x={r + 6} y={4} className="spot-name" textAnchor="start">{s.location.name}</text>;
+              return <text y={r + 14} className="spot-name" textAnchor="middle">{s.location.name}</text>;
+            })()}
           </g>
         );
       })}

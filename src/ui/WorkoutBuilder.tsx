@@ -8,7 +8,7 @@ import {
 } from '../domain/workouts';
 import { DRILL_PRESETS, presetsFor, type DrillPreset } from '../domain/drillPresets';
 import { friendlyMessage } from '../db/errors';
-import { saveTemplate, workoutTables } from '../db/repo/workouts';
+import { addDrill, saveTemplate, workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
 import { clearDraft, emitGlobalToast, loadDraft, saveDraft } from './drafts';
 import { Confirm, DisabledHint, EmptyState, SetSizePicker, Sheet, Toast } from './kit';
@@ -279,6 +279,24 @@ export function WorkoutBuilder(props: { templateId: string; back: () => void }) 
         targetMinutes: parsedMinutes ?? undefined,
         nodes: finalNodes,
       });
+      // Sync newly added workout drills into the Drill Library if not already present (case-insensitive)
+      const existingNames = new Set(library.map((d) => d.name.trim().toLowerCase()));
+      for (const n of finalNodes) {
+        const clean = n.name.trim();
+        if (!clean || n.drillId || existingNames.has(clean.toLowerCase())) continue;
+        existingNames.add(clean.toLowerCase());
+        await addDrill(db, {
+          name: clean,
+          category: n.category,
+          setSize: n.setSize,
+          description: n.notes ?? '',
+          statFields: n.statFields ?? [],
+          kind: n.kind,
+          group: n.group,
+          lift: n.lift,
+          targetMinutes: n.targetMinutes,
+        });
+      }
       clearDraft(draftKey);
       setHasUnsavedDraft(false);
       setPendingNew(null);

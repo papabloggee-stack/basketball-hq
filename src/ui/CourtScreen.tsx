@@ -130,19 +130,24 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
         </tbody>
       </table></div>
       {view === 'finishing' && (() => {
+        const finOpen = aggregate(viewRows.filter((r) => r.contested === false));
+        const finCont = aggregate(viewRows.filter((r) => r.contested === true));
         const finR = aggregate(viewRows.filter((r) => r.hand === 'R'));
         const finL = aggregate(viewRows.filter((r) => r.hand === 'L'));
         const fin1 = aggregate(viewRows.filter((r) => r.takeoff === '1-foot'));
         const fin2 = aggregate(viewRows.filter((r) => r.takeoff === '2-foot'));
-        if (!finR.attempts && !finL.attempts && !fin1.attempts && !fin2.attempts) return null;
+        if (!finOpen.attempts && !finCont.attempts && !finR.attempts && !finL.attempts && !fin1.attempts && !fin2.attempts) return null;
+        const pctCls = (a: ReturnType<typeof aggregate>) => `v3-stat-md sum-pct-${spotState('finishing', a, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds })}`;
         return (
           <div className="v3-card col" style={{ gap: 10 }} data-testid="shooting-finishing-splits">
             <span className="v3-eyebrow">Finishing splits (APEX watchpoint)</span>
             <div className="grid-2" style={{ gap: 8 }}>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">Right hand</div><div className="v3-stat-md" style={{ marginTop: 4 }}>{formatPct(finR.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finR.makes}/{finR.attempts}</div></div>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">Left hand</div><div className="v3-stat-md" style={{ marginTop: 4 }}>{formatPct(finL.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finL.makes}/{finL.attempts}</div></div>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">1-foot takeoff</div><div className="v3-stat-md" style={{ marginTop: 4 }}>{formatPct(fin1.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{fin1.makes}/{fin1.attempts}</div></div>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">2-foot takeoff</div><div className="v3-stat-md" style={{ marginTop: 4, color: '#86EFAC' }}>{formatPct(fin2.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{fin2.makes}/{fin2.attempts}</div></div>
+              <div className="v3-card-quiet" data-testid="fin-split-open"><div className="v3-eyebrow">Open</div><div className={pctCls(finOpen)} style={{ marginTop: 4 }}>{formatPct(finOpen.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finOpen.makes}/{finOpen.attempts}</div></div>
+              <div className="v3-card-quiet" data-testid="fin-split-contested"><div className="v3-eyebrow">Contested</div><div className={pctCls(finCont)} style={{ marginTop: 4 }}>{formatPct(finCont.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finCont.makes}/{finCont.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">Right hand</div><div className={pctCls(finR)} style={{ marginTop: 4 }}>{formatPct(finR.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finR.makes}/{finR.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">Left hand</div><div className={pctCls(finL)} style={{ marginTop: 4 }}>{formatPct(finL.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finL.makes}/{finL.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">1-foot takeoff</div><div className={pctCls(fin1)} style={{ marginTop: 4 }}>{formatPct(fin1.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{fin1.makes}/{fin1.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">2-foot takeoff</div><div className={pctCls(fin2)} style={{ marginTop: 4 }}>{formatPct(fin2.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{fin2.makes}/{fin2.attempts}</div></div>
             </div>
           </div>
         );

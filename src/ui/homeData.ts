@@ -20,6 +20,8 @@ export interface WorkoutProgress {
   /** The drill you were part-way through, when Resume points at a later one (shown as "Back to …"). */
   back: { entry: DrillEntry; index: number } | null;
   agg: Agg;
+  /** Live shot totals logged per top-level drill today (includes child sub-drills). */
+  drillShots: Record<string, { makes: number; attempts: number }>;
   /** Workout category (explicit, else inferred from its drills) for the icon. */
   category: WorkoutCategory;
 }
@@ -48,8 +50,14 @@ export function progressOf(activity: Activity, workout: Workout, rawEntries: Dri
   const states: LeafState[] = leaves.map((l) => ({ id: l.id, completed: l.completed, shotRows: mine.filter((s) => s.drillEntryId === l.id && s.attempts > 0).length + myLifts.filter((s) => s.drillEntryId === l.id).length }));
   const at = (i: number) => (i < 0 ? null : { entry: leaves[i]!, index: topLevel.findIndex((t) => t.id === (leaves[i]!.parentId ?? leaves[i]!.id)) + 1 });
   const nextIdx = pickResumeIndex(states);
+  const drillShots: Record<string, { makes: number; attempts: number }> = {};
+  for (const t of topLevel) {
+    const childIds = new Set([t.id, ...live.filter((k) => k.parentId === t.id).map((k) => k.id)]);
+    const a = aggregate(mine.filter((s) => s.drillEntryId !== null && childIds.has(s.drillEntryId)));
+    if (a.attempts > 0) drillShots[t.id] = { makes: a.makes, attempts: a.attempts };
+  }
   return {
-    activity, workout, entries: tree, topLevel, doneTop,
+    activity, workout, entries: tree, topLevel, doneTop, drillShots,
     started: mine.length > 0 || myLifts.length > 0 || live.some((e) => e.completed),
     next: at(nextIdx),
     back: at(pickBackIndex(states, nextIdx)),

@@ -1,6 +1,8 @@
 import { createContext, useEffect, useState, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import type { BhqDb } from '../db/db';
 import { saveTracker } from '../db/saveTracker';
+import { v3Tables } from '../db/repo/v3';
 import { clearGlobalToast, useGlobalToast } from './drafts';
 import { Toast } from './kit';
 import { isLocalDate, todayLocal } from '../domain/dates';
@@ -89,6 +91,7 @@ export function App({ db }: { db: BhqDb }) {
   const [share, setShare] = useState<{ workoutId?: string } | null>(null);
   const upd = useAppUpdate();
   const globalToast = useGlobalToast();
+  const gameCount = useLiveQuery(() => v3Tables(db).gameLogs.filter((g) => !g.deletedAt).count(), [db], 0);
   useEffect(() => { setCourtMode(getCourtMode()); }, []);
 
   useEffect(() => {
@@ -167,7 +170,7 @@ export function App({ db }: { db: BhqDb }) {
           <StatsScreen date={date} setDate={setDate} />
         </StatsTabs>
       );
-    } else if (p[1] === 'shooting') {
+    } else if (p[1] === 'shooting' || (!p[1] && gameCount === 0)) {
       title = 'Stats';
       screen = (
         <StatsTabs go={nav} active="shooting" onShare={() => setShare({})}>
