@@ -265,7 +265,7 @@ function TrendSvgChart(props: { points: { label: string; val: number }[]; goal: 
   const w = 340;
   const h = 132;
   const padL = 28;
-  const padR = 14;
+  const padR = 40; // room for the last x label (e.g. "Wed 30 Dec") centred on the last point
   const padT = 14;
   const padB = 24;
   const vals = props.points.map((p) => p.val);

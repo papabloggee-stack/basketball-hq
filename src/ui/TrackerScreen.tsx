@@ -221,7 +221,7 @@ function ShotTracker(props: TrackerProps) {
     setRepeatOrder(lastSessionSpots);
     const first = lastSessionSpots.find((id) => spots.some((s) => s.location.id === id));
     if (first) { setSelected(first); setSetTaps(0); }
-    showToast(`Loaded ${lastSessionSpots.length} spots from last session`);
+    showToast(`Loaded ${lastSessionSpots.length} spot${lastSessionSpots.length === 1 ? '' : 's'} from last session`);
   }
 
   async function tap(kind: 'make' | 'miss') {

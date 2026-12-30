@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { BhqDb } from '../db/db';
 import { saveTracker } from '../db/saveTracker';
@@ -91,6 +91,15 @@ export function App({ db }: { db: BhqDb }) {
   const [share, setShare] = useState<{ workoutId?: string } | null>(null);
   const upd = useAppUpdate();
   const globalToast = useGlobalToast();
+  // A global toast (e.g. "Workout saved to library") belongs to the screen it landed on; clear it on the next navigation
+  // so it never reappears stale on another screen such as Quick session.
+  const toastRouteRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!globalToast) { toastRouteRef.current = null; return; }
+    const here = location.hash;
+    if (toastRouteRef.current === null) toastRouteRef.current = here;
+    else if (toastRouteRef.current !== here) clearGlobalToast();
+  }, [globalToast, route]);
   const gameCount = useLiveQuery(() => v3Tables(db).gameLogs.filter((g) => !g.deletedAt).count(), [db], 0);
   useEffect(() => { setCourtMode(getCourtMode()); }, []);
 

@@ -267,7 +267,7 @@ export function ScoutingProfileScreen() {
 
         {/* Film Links */}
         <div className="col" style={{ gap: 8 }}>
-          <span className="v3-eyebrow">Verified film links</span>
+          <span className="v3-eyebrow">Film links</span>
           {prof.highlightUrl ? (
             <a href={prof.highlightUrl} target="_blank" rel="noreferrer" className="v3-drill-row" style={{ textDecoration: 'none', color: 'inherit' }}>
               <span className="row" style={{ gap: 8 }}><Film size={16} color="var(--v3-game)" aria-hidden="true" /><span>{prof.highlightLabel || 'Highlight Reel'}</span></span>

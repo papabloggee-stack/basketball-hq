@@ -999,3 +999,14 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
 /* §16.1 builder inline drill editor: full width below its row, never wider than the card */
 .tree .card.node.open > div:has(> .inline-editor), .tree .card.node.editing > div:has(> .inline-editor) { flex: 1 0 100%; width: 100%; max-width: 100%; min-width: 0; }
 .tree .card.node .inline-editor { width: 100%; max-width: 100%; min-width: 0; }
+
+
+/* Final round: every toast sits at the TOP, just under the header, never over the bottom nav, the MAKE/MISS dock or the Stats tabs. */
+.toast {
+  top: calc(env(safe-area-inset-top, 0px) + var(--size-header-h, 52px) + 8px);
+  bottom: auto !important;
+}
+.shell:not(:has(> .topbar)) .toast { top: calc(env(safe-area-inset-top, 0px) + 8px); }
+.shell.full .tracker .toast { position: absolute; top: 8px; bottom: auto !important; }
+/* Recovery 1–5 rating buttons: at least 44px tap targets */
+.rating-row .chip, button.chip.rating-btn { min-width: 44px; min-height: 44px !important; height: 44px; justify-content: center; padding: 0 8px; font-size: 15px; }

@@ -71,7 +71,7 @@ export function RatingPicker(props: { label: string; value: number; onChange: (n
   return (
     <div className="field">
       <span className="label">{props.label}</span>
-      <div className="chips" role="radiogroup" aria-label={props.label}>
+      <div className="chips rating-row" role="radiogroup" aria-label={props.label}>
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" role="radio" aria-checked={props.value === n} className={`chip ${props.value === n ? 'on' : ''}`} onClick={() => props.onChange(n)} data-testid={`${props.testId}-${n}`}>{n}</button>
         ))}
