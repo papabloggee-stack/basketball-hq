@@ -91,12 +91,8 @@ test('screenshot pass of main screens', async ({ page }) => {
   await go(page, '/');
   await shot(page, '08-home');
   await shot(page, '09-home-full', true);
-  await page.getByTestId('log-pill').click();
-  await shot(page, '10-log-sheet');
-  await page.keyboard.press('Escape');
-  await page.goBack();
-
-  await page.getByTestId('tab-schedule').click();
+  await page.getByTestId('tab-train').click();
+  await page.getByTestId('train-schedule').click();
   await shot(page, '11-schedule');
   await page.getByTestId('activity-open').first().click();
   await shot(page, '12-schedule-workout-expanded', true);
@@ -111,7 +107,7 @@ test('screenshot pass of main screens', async ({ page }) => {
   await go(page, '/stats/summary');
   await shot(page, '16-stats-summary', true);
 
-  await page.getByTestId('tab-more').click();
+  await page.getByTestId('tab-me').click();
   await shot(page, '17-more');
   await go(page, '/more/settings');
   await shot(page, '18-settings', true);

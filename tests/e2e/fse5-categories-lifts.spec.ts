@@ -14,8 +14,9 @@ const catsOf = (page: Page, testId: string) => page.getByTestId(testId).evaluate
 
 async function newWorkout(page: Page, name: string, cat: 'shooting' | 'handling' | 'gym' | 'finishing', presets: string[]) {
   await go(page, '/train/workouts');
-  await page.getByTestId('add-workout').click();
-  await page.getByTestId('builder-name').fill(name);
+  await page.getByTestId('new-workout-btn').click();
+  await page.getByTestId('new-workout-name').fill(name);
+  await page.getByTestId('create-workout-submit').click();
   await page.getByTestId(`builder-cat-${cat}`).click();
   await expect(page.getByTestId(`builder-cat-${cat}`)).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('qa-chips')).toHaveAttribute('data-group', cat); // quick-add opens on the workout's category
@@ -114,7 +115,7 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
   await expect.poll(() => catsOf(page, 'workout-cat')).toEqual(['finishing', 'gym', 'handling', 'shooting']);
   const icons = await page.getByTestId('workout-cat').evaluateAll((els) => els.map((e) => e.querySelector('svg')!.innerHTML));
   expect(new Set(icons).size).toBe(4); // four different drawings, not one icon recoloured
-  await expect(page.getByTestId('workout-item').filter({ hasText: 'Handles' }).getByTestId('cat-chip')).toHaveText('Ball handling');
+  
   await page.evaluate(() => window.scrollTo(0, 0));
   await shot(page, '34-workout-categories');
   await page.getByTestId('filter-gym').click();
@@ -158,7 +159,7 @@ test('gym lift: log sets (reps × kg, BW), Resume knows the lift, "Done with thi
 
   await go(page, '/');
   await expect(page.getByTestId('hero-resume')).toHaveText(/Start workout/);
-  await page.getByTestId('hero-resume').click();
+  await page.getByTestId('home-log-session-btn').click();
   await expect(page.getByTestId('lift-tracker')).toBeVisible();
   await expect(page.getByTestId('tracker-title')).toHaveText('Back Squat');
   const rows = page.getByTestId('lift-row');

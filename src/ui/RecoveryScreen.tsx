@@ -18,6 +18,108 @@ import { DayNav, RatingPicker, TextShareSheet } from './WellbeingKit';
 
 type Tab = 'log' | 'week';
 
+function sorenessMeta(s: number): { label: string; color: string; pill: string } {
+  if (s <= 2) return { label: 'low', color: '#86EFAC', pill: 'green' };
+  if (s === 3) return { label: 'moderate', color: '#FCD34D', pill: 'amber' };
+  return { label: 'high', color: '#FCA5A5', pill: 'red' };
+}
+
+function SleepHeroAndChart(props: { date: string; week: RecoveryWeek | undefined; onShare: () => void }) {
+  const days = props.week?.days ?? [];
+  const nightMap = new Map((props.week?.nights ?? []).map((n) => [n.date, n]));
+  const latestLogged = nightMap.get(props.date) ?? (props.week?.nights ?? []).slice(-1)[0] ?? null;
+  const sore = latestLogged ? sorenessMeta(latestLogged.soreness) : null;
+  const targetMin = 480; // 8h goal
+  const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <div className="v3-card-hero indigo" data-testid="recovery-v3-hero">
+        <div className="row between" style={{ marginBottom: 10 }}>
+          <span className="v3-eyebrow indigo">Sleep &amp; recovery · RESET</span>
+          <button type="button" className="v3-pill indigo" style={{ cursor: 'pointer', minHeight: 34 }} onClick={props.onShare} data-testid="recovery-hero-share">
+            <Share2 size={13} aria-hidden="true" /> Share with RESET
+          </button>
+        </div>
+        {latestLogged ? (
+          <div className="col" style={{ gap: 10 }}>
+            <div className="row between" style={{ alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <div className="v3-stat-hero">{fmtDuration(latestLogged.durationMin)}</div>
+                <div className="muted v3-mono" style={{ fontSize: 12, marginTop: 4 }}>
+                  {latestLogged.bedtime} → {latestLogged.wakeTime} · Goal 8h 00m
+                </div>
+              </div>
+              <div className="row" style={{ gap: 12 }}>
+                <div>
+                  <div className="v3-eyebrow">Qual</div>
+                  <div className="v3-stat-md" style={{ color: '#A5B4FC', marginTop: 2 }}>{latestLogged.quality}/5</div>
+                </div>
+                <div>
+                  <div className="v3-eyebrow">Ener</div>
+                  <div className="v3-stat-md" style={{ marginTop: 2 }}>{latestLogged.energy}/5</div>
+                </div>
+              </div>
+            </div>
+            {sore && (
+              <div className="row" style={{ gap: 8 }}>
+                <span className={`v3-pill ${sore.pill}`} data-testid="soreness-clear-badge">
+                  Soreness {latestLogged.soreness}/5 · {sore.label}
+                </span>
+                {latestLogged.sorenessAreas && latestLogged.sorenessAreas.length > 0 && (
+                  <span className="muted" style={{ fontSize: 12 }}>{latestLogged.sorenessAreas.join(', ')}</span>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="muted" style={{ fontSize: 13.5 }}>Log last night&apos;s sleep and soreness below to populate your 7-day trend.</div>
+        )}
+      </div>
+
+      {/* 7-Day Sleep Bar Chart with 8h goal line + Legend (FORGE review note #1) */}
+      {days.length > 0 && (
+        <div className="v3-card" data-testid="recovery-sleep-chart">
+          <div className="row between" style={{ marginBottom: 10 }}>
+            <span className="v3-eyebrow">7-day sleep duration</span>
+            <span className="muted v3-mono" style={{ fontSize: 12 }}>
+              Avg {props.week?.avgSleepMin != null ? fmtDuration(Math.round(props.week.avgSleepMin)) : '—'}
+            </span>
+          </div>
+          <svg viewBox="0 0 320 112" width="100%" style={{ display: 'block' }} role="img" aria-label="7-day sleep bar chart">
+            {/* 8h goal dashed line (max scale = 10h = 600m) */}
+            <line x1="8" x2="312" y1="24" y2="24" stroke="#A5B4FC" strokeOpacity="0.45" strokeDasharray="4 3" strokeWidth="1" />
+            <text x="10" y="18" fill="#A5B4FC" fontSize="10" fontWeight="600">8h goal</text>
+            {days.slice(0, 7).map((d, i) => {
+              const dur = nightMap.get(d)?.durationMin ?? 0;
+              const h = dur > 0 ? Math.max(8, Math.min(72, (dur / 600) * 72)) : 4;
+              const x = 18 + i * 43;
+              const y = 90 - h;
+              const isToday = d === props.date;
+              const metGoal = dur >= targetMin;
+              const fill = dur === 0 ? '#1E2330' : metGoal ? '#34D399' : isToday ? '#818CF8' : '#4F5785';
+              return (
+                <g key={d}>
+                  <rect x={x} y={y} width="24" height={h} rx="6" fill={fill} />
+                  <text x={x + 12} y="106" textAnchor="middle" fill={isToday ? '#F5F7FA' : '#687283'} fontSize="10" fontWeight={isToday ? '700' : '500'}>
+                    {DOW[i] ?? ''}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+          <div className="row" style={{ gap: 12, marginTop: 8, fontSize: 11.5, color: 'var(--v3-text-tertiary)', flexWrap: 'wrap' }} data-testid="sleep-chart-legend">
+            <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#34D399', display: 'inline-block' }} /> ≥8h goal met</span>
+            <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#818CF8', display: 'inline-block' }} /> Selected day (&lt;8h)</span>
+            <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#4F5785', display: 'inline-block' }} /> Other days (&lt;8h)</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
 /** Recovery (phase 2, for RESET): sleep log, recovery routine, weekly summary, Share with RESET. Minimal UI; redesign comes later. */
 export function RecoveryScreen() {
   const [tab, setTab] = useState<Tab>('log');
@@ -26,6 +128,7 @@ export function RecoveryScreen() {
   const week = useRecoveryWeek(date);
   return (
     <section className="screen" aria-label="Recovery" data-testid="recovery-screen">
+      <SleepHeroAndChart date={date} week={week} onShare={() => setShare(true)} />
       <div className="seg" role="tablist" aria-label="Recovery views">
         <button type="button" role="tab" aria-selected={tab === 'log'} className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')} data-testid="recovery-tab-log">Log</button>
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'on' : ''} onClick={() => setTab('week')} data-testid="recovery-tab-week">Week</button>

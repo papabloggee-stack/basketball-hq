@@ -18,8 +18,8 @@ test('Phase 2: reach Recovery and Fuel, log sleep and a meal, share with RESET a
   await openApp(page, '/');
 
   // Home entry point
-  await expect(page.getByTestId('home-sleep')).toHaveText('No sleep logged for last night yet.');
-  await page.getByTestId('home-recovery').click();
+  await expect(page.getByTestId('home-recovery-pill')).toContainText('Log sleep');
+  await page.getByTestId('home-recovery-pill').click();
   await expect(page.getByTestId('recovery-screen')).toBeVisible();
 
   // Sleep across midnight
@@ -64,11 +64,11 @@ test('Phase 2: reach Recovery and Fuel, log sleep and a meal, share with RESET a
 
   // Home shows last night
   await go(page, '/');
-  await expect(page.getByTestId('home-sleep')).toContainText('Last night: 23:30–07:00 · 7h 30m');
+  await expect(page.getByTestId('home-recovery-pill')).toContainText('7h 30m');
 
   // More → Fuel
   await go(page, '/more');
-  await page.getByTestId('more-fuel').click();
+  await page.getByTestId('me-fuel-card').click();
   await expect(page.getByTestId('fuel-screen')).toBeVisible();
   await page.getByTestId('fuel-date').fill(today());
   await page.getByTestId('meal-type-dinner').click();

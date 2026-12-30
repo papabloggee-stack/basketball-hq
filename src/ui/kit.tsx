@@ -61,9 +61,9 @@ export function EmptyState(props: { title: string; body: string; children?: Reac
 }
 
 /** Auto-hides after 6 s (PIXEL: "Undo for 6 s"). */
-export function Toast(props: { text: string; actionLabel?: string; onAction?: () => void; testId?: string }) {
+export function Toast(props: { text: string; actionLabel?: string; onAction?: () => void; onDone?: () => void; testId?: string }) {
   const [gone, setGone] = useState(false);
-  useEffect(() => { setGone(false); const t = window.setTimeout(() => setGone(true), 6000); return () => window.clearTimeout(t); }, [props.text]);
+  useEffect(() => { setGone(false); const t = window.setTimeout(() => { setGone(true); props.onDone?.(); }, 5500); return () => window.clearTimeout(t); }, [props.text]);
   if (gone) return null;
   return (
     <div className="toast" role="status" data-testid={props.testId}>

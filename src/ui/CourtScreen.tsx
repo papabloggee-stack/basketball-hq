@@ -27,7 +27,7 @@ const VIEWS: { id: View; label: string }[] = [
  * Half-court shooting view (pulled forward from Phase 3 at Raman's request).
  * Orientation: shooter's view, hoop at the TOP, shooter's right = screen right.
  */
-export function CourtScreen(props: { date: string; setDate: (d: string) => void; onLogSpot: (c: ShotCategory, id: string) => void }) {
+export function CourtScreen(props: { date: string; setDate: (d: string) => void; onLogSpot: (c: ShotCategory, id: string) => void; go?: (r: string) => void }) {
   const db = useDb();
   const slot = useContext(StatsControlsSlot);
   const compact = useCompactPhone();
@@ -81,7 +81,7 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
       })()}
       {compact && <p className="stats-caption num" data-testid="court-range-caption">{from === to ? from : `${from} → ${to}`} · workout shots</p>}
 
-      <div className="court-totals" data-testid="court-totals">
+      {total.attempts > 0 && <div className="court-totals" data-testid="court-totals">
         <div><span className="stat-label">Made</span><b className="num" data-testid="court-made">{total.makes}</b></div>
         <div><span className="stat-label">Attempts</span><b className="num" data-testid="court-attempts">{total.attempts}</b></div>
         <div>
@@ -89,8 +89,26 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
           <b className="num" data-testid="court-pct">{formatPct(total.pct)}</b>
           {isSmallSample(total, th) && <span className="tag">small sample</span>}
         </div>
-      </div>
+      </div>}
 
+      {total.attempts === 0 ? (
+        <div className="v3-empty-card" data-testid="stats-shooting-empty">
+          <svg width="56" height="42" viewBox="0 0 56 42" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="52" height="38" rx="6" stroke="#334155" strokeWidth="1.5" strokeDasharray="4 3" />
+            <rect x="18" y="2" width="20" height="16" stroke="#334155" strokeWidth="1.5" />
+            <circle cx="28" cy="10" r="3.2" stroke="#FF6B1A" strokeWidth="2" />
+            <path d="M10 2 C10 26 46 26 46 2" stroke="#334155" strokeWidth="1.5" />
+          </svg>
+          <div className="v3-title-md">No shots logged in this period</div>
+          <p className="muted" style={{ fontSize: 13.5, maxWidth: 280 }}>
+            Log at least {settings.smallSampleThreshold} attempts per spot to unlock performance bands, or {settings.trendMinAttempts}+ to show trend arrows.
+          </p>
+          <button type="button" className="btn primary" onClick={() => props.go ? props.go('/track') : props.onLogSpot('three', 'sys-loc-3-top')} data-testid="shooting-empty-cta">
+            Start shooting session
+          </button>
+        </div>
+      ) : (
+      <>
       <div className="card court-card">
       <Court dense spots={spots} selected={null} threshold={th} thresholds={settings.perfThresholds} onSelect={(id) => {
         const s = spots.find((x) => x.location.id === id);
@@ -111,8 +129,42 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
           ))}
         </tbody>
       </table></div>
+      {view === 'finishing' && (() => {
+        const finR = aggregate(viewRows.filter((r) => r.hand === 'R'));
+        const finL = aggregate(viewRows.filter((r) => r.hand === 'L'));
+        const fin1 = aggregate(viewRows.filter((r) => r.takeoff === '1-foot'));
+        const fin2 = aggregate(viewRows.filter((r) => r.takeoff === '2-foot'));
+        if (!finR.attempts && !finL.attempts && !fin1.attempts && !fin2.attempts) return null;
+        return (
+          <div className="v3-card col" style={{ gap: 10 }} data-testid="shooting-finishing-splits">
+            <span className="v3-eyebrow">Finishing splits (APEX watchpoint)</span>
+            <div className="grid-2" style={{ gap: 8 }}>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">Right hand</div><div className="v3-stat-md" style={{ marginTop: 4 }}>{formatPct(finR.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finR.makes}/{finR.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">Left hand</div><div className="v3-stat-md" style={{ marginTop: 4 }}>{formatPct(finL.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finL.makes}/{finL.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">1-foot takeoff</div><div className="v3-stat-md" style={{ marginTop: 4 }}>{formatPct(fin1.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{fin1.makes}/{fin1.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">2-foot takeoff</div><div className="v3-stat-md" style={{ marginTop: 4, color: '#86EFAC' }}>{formatPct(fin2.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{fin2.makes}/{fin2.attempts}</div></div>
+            </div>
+          </div>
+        );
+      })()}
+      {view === 'ft' && (() => {
+        const ftNorm = aggregate(viewRows.filter((r) => r.tired === false));
+        const ftTired = aggregate(viewRows.filter((r) => r.tired === true));
+        if (!ftNorm.attempts && !ftTired.attempts) return null;
+        return (
+          <div className="v3-card col" style={{ gap: 10 }} data-testid="shooting-ft-splits">
+            <span className="v3-eyebrow">Free throws · Normal vs Tired</span>
+            <div className="grid-2" style={{ gap: 8 }}>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">Normal</div><div className="v3-stat-md" style={{ marginTop: 4 }}>{formatPct(ftNorm.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{ftNorm.makes}/{ftNorm.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">Tired (mid-workout)</div><div className="v3-stat-md" style={{ marginTop: 4, color: '#FCD34D' }}>{formatPct(ftTired.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{ftTired.makes}/{ftTired.attempts}</div></div>
+            </div>
+          </div>
+        );
+      })()}
       {!editable && <p className="muted">Week and month totals are read-only here. Edit single days, or individual sets in Log.</p>}
-      <p className="meta">Colour bands per shot type are editable later in Settings. Spots and positions are editable in More → Data &amp; backup → Spots &amp; shot types.</p>
+      <p className="meta">Colour bands per shot type are editable in Me → Settings. Spots and positions are editable in Me → Data &amp; backup.</p>
+      </>
+      )}
     </section>
   );
 }

@@ -16,6 +16,8 @@ import {
 import { CATEGORY_LABEL, type ShotCategory, type ShotContext, type ShotEntry, type ShotLocation, type ShotType, type VocabItem } from '../domain/types';
 import { STAT_FIELDS, WORKOUT_CATEGORY_LABEL, inferWorkoutCategory, kindOf, liftTargetText, orderTree, type Activity, type DrillEntry, type StatField, type Workout } from '../domain/workouts';
 import { countsAsDone, fmtVolume, setsText, summarizeLifts, type LiftSet } from '../domain/lifts';
+import { TURNOVER_TAGS, TURNOVER_TAG_LABEL, type FilmClip, type GameLog } from '../domain/games';
+import type { SleepLog } from '../domain/wellbeing';
 
 export type SharePreset = 'today' | '7d' | '30d' | 'custom';
 
@@ -56,6 +58,10 @@ export interface SummaryData {
   activityTypes: readonly VocabItem[];
   /** Gym lift sets (schema v2). Optional so older callers / data keep working. */
   liftSets?: readonly LiftSet[];
+  /** Schema v3/v4+ (optional for older callers/tests): APEX weekly share extensions. */
+  games?: readonly GameLog[];
+  filmClips?: readonly FilmClip[];
+  sleepLogs?: readonly SleepLog[];
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -258,6 +264,56 @@ export function buildApexSummary(data: SummaryData, range: DateRange, opts: Buil
   out.push('', 'DRILL RESULTS');
   if (!drillLines.length) out.push(single ? 'No drills.' : 'No workouts in this period.');
   else out.push(...drillLines);
+
+  // v3 APEX Finishing Splits (hand & takeoff) + FT Tired split
+  const finRows = shots.filter((s) => s.category === 'finishing');
+  const finR = aggregate(finRows.filter((s) => s.hand === 'R'));
+  const finL = aggregate(finRows.filter((s) => s.hand === 'L'));
+  const fin1 = aggregate(finRows.filter((s) => s.takeoff === '1-foot'));
+  const fin2 = aggregate(finRows.filter((s) => s.takeoff === '2-foot'));
+  if (finR.attempts || finL.attempts || fin1.attempts || fin2.attempts) {
+    out.push('', 'FINISHING SPLITS');
+    if (finR.attempts || finL.attempts) out.push(`- Hand: Right ${finR.makes}/${finR.attempts} (${formatPct(finR.pct, 0)}) · Left ${finL.makes}/${finL.attempts} (${formatPct(finL.pct, 0)})`);
+    if (fin1.attempts || fin2.attempts) out.push(`- Takeoff: 1-foot ${fin1.makes}/${fin1.attempts} (${formatPct(fin1.pct, 0)}) · 2-foot ${fin2.makes}/${fin2.attempts} (${formatPct(fin2.pct, 0)})`);
+  }
+  const ftRows = shots.filter((s) => s.category === 'ft');
+  const ftTired = aggregate(ftRows.filter((s) => s.tired === true));
+  const ftNormal = aggregate(ftRows.filter((s) => s.tired === false));
+  if (ftTired.attempts > 0) {
+    out.push('', 'FREE THROWS (NORMAL VS TIRED)');
+    out.push(`- Normal: ${ftNormal.makes}/${ftNormal.attempts} (${formatPct(ftNormal.pct, 0)}) · Tired: ${ftTired.makes}/${ftTired.attempts} (${formatPct(ftTired.pct, 0)})`);
+  }
+
+  // v4 APEX Games & Turnover Types
+  const periodGames = (data.games ?? []).filter((g) => !g.deletedAt && g.date >= range.from && g.date <= range.to).sort((a, b) => a.date.localeCompare(b.date));
+  if (!single && periodGames.length > 0) {
+    out.push('', 'GAMES');
+    for (const g of periodGames) {
+      const tagParts = TURNOVER_TAGS.filter((t) => (g.turnoverTags?.[t] ?? 0) > 0).map((t) => `${TURNOVER_TAG_LABEL[t]} ${g.turnoverTags[t]}`);
+      out.push(`- ${g.date} vs ${g.opponent} (${g.minutes}m): ${g.pts} PTS, ${g.fgm}/${g.fga} FG, ${g.tpm}/${g.tpa} 3PT, ${g.ftm}/${g.fta} FT, ${g.oreb + g.dreb} REB (${g.oreb}O/${g.dreb}D), ${g.ast} AST, ${g.tov} TOV, ${g.stl} STL, ${g.pf} PF`);
+      if (tagParts.length) out.push(`  Turnovers: ${tagParts.join(', ')}`);
+      if (g.coachFeedback) out.push(`  Coach feedback: ${g.coachFeedback}`);
+      if (g.reflection) out.push(`  Reflection: ${g.reflection}`);
+    }
+  }
+
+  // Film clips with timestamps
+  const periodClips = (data.filmClips ?? []).filter((c) => !c.deletedAt && c.date >= range.from && c.date <= range.to);
+  if (!single && periodClips.length > 0) {
+    out.push('', 'FILM CLIPS');
+    for (const c of periodClips) out.push(`- [${c.timestamp}] ${c.label}: ${c.url}`);
+  }
+
+  // Soreness / pain notes from Recovery
+  const soreNights = (data.sleepLogs ?? []).filter((s) => !s.deletedAt && s.date >= range.from && s.date <= range.to && (s.soreness >= 3 || (s.sorenessAreas?.length ?? 0) > 0 || (s.notes?.trim().length ?? 0) > 0));
+  if (!single && soreNights.length > 0) {
+    out.push('', 'SORENESS & PAIN NOTES');
+    for (const s of soreNights) {
+      const areas = s.sorenessAreas?.length ? ` (${s.sorenessAreas.join(', ')})` : '';
+      const extra = s.notes?.trim() ? ` — ${s.notes.trim()}` : '';
+      out.push(`- ${s.date}: Soreness ${s.soreness}/5${areas}${extra}`);
+    }
+  }
 
   out.push('', 'NOTES');
   if (!notes.length) out.push('None.');

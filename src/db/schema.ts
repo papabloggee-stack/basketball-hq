@@ -53,10 +53,25 @@ export const V3_STORES: Record<string, string> = {
   waterLogs: 'id, date',
 };
 
+/**
+ * v4 (premium v3 redesign, 30 Dec 2026): Game log + turnover tags, pre/post game check-ins, film clips,
+ * monthly physical testing, Today's Focus goals, and Scouting Profile one-pager.
+ * ADDITIVE ONLY: six new tables, no existing table or index changes, no data rewrite, no upgrade() needed.
+ */
+export const V4_STORES: Record<string, string> = {
+  focusGoals: 'id, sortOrder',
+  gameLogs: 'id, date',
+  gameCheckins: 'id, gameId, date, kind',
+  filmClips: 'id, gameId, date',
+  physicalTests: 'id, date',
+  scoutingProfile: 'id',
+};
+
 export const APP_SCHEMA: SchemaVersion[] = [
   { version: 1, stores: V1_STORES },
   { version: 2, stores: V2_STORES },
   { version: 3, stores: V3_STORES },
+  { version: 4, stores: V4_STORES },
 ];
 
 /**
@@ -64,10 +79,10 @@ export const APP_SCHEMA: SchemaVersion[] = [
  * It is included only in a build made with VITE_BHQ_TEST_SCHEMA_BUMP=1 (never shipped).
  */
 export const TEST_BUMP_VERSION: SchemaVersion = {
-  version: 4,
+  version: 5,
   stores: { migrationProbe: 'id' },
   upgrade: async (tx) => {
-    await tx.table('migrationProbe').put({ id: 'probe', note: 'v4 additive migration ran', at: new Date().toISOString() });
+    await tx.table('migrationProbe').put({ id: 'probe', note: 'v5 additive migration ran', at: new Date().toISOString() });
   },
 };
 

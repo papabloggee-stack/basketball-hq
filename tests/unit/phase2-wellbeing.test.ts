@@ -237,7 +237,7 @@ describe('schema v3 (phase 2) keeps existing v2 data unchanged', () => {
     v2.close();
 
     const v3 = await openAppDb({ name, versions: APP_SCHEMA, safetyName });
-    expect(v3.verno).toBe(3);
+    expect(v3.verno).toBe(4);
     const after = await buildBackup(v3);
     for (const [table, rows] of Object.entries(before.tables)) expect(after.tables[table], table).toEqual(rows);
     for (const tb of ['sleepLogs', 'recoveryCheckins', 'meals', 'waterLogs']) expect(after.tables[tb]).toEqual([]);

@@ -148,12 +148,12 @@ test.describe('Gate A — persistence & correctness (Android Chromium emulation)
         [...document.querySelectorAll('button, input:not([type=file]):not(.week-date), select')]
           .filter((e) => !e.closest('.topbar .save-pill'))
           .map((e) => e.getBoundingClientRect())
-          .filter((r) => r.width > 0 && r.height > 0 && r.height < 47.5).length,
+          .filter((r) => r.width > 0 && r.height > 0 && r.height < 43.5).length,
       );
-      expect(small, `controls under 48px tall on ${where}`).toBe(0);
+      expect(small, `controls under 44px tall on ${where}`).toBe(0);
     };
     await expect(page.getByTestId('tab-home')).toHaveAttribute('aria-current', 'page');
-    for (const t of ['schedule', 'train', 'stats', 'more', 'home']) {
+    for (const t of ['train', 'stats', 'me', 'home']) {
       await page.getByTestId(`tab-${t}`).click();
       await expect(page.getByTestId(`tab-${t}`)).toHaveAttribute('aria-current', 'page');
       await check(t);

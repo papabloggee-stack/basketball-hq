@@ -61,6 +61,10 @@ export const shotEntrySchema = baseRecordSchema
     attempts: count,
     note: z.string().max(2000).optional(),
     contested: z.boolean().nullable().optional(),
+    hand: z.enum(['R', 'L']).nullable().optional(),
+    takeoff: z.enum(['1-foot', '2-foot']).nullable().optional(),
+    tired: z.boolean().nullable().optional(),
+    shotStyle: z.enum(['catch-shoot', 'off-dribble', 'off-movement']).nullable().optional(),
     courtX: z.number().optional(),
     courtY: z.number().optional(),
   })

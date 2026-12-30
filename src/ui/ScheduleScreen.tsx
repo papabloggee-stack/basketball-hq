@@ -24,7 +24,7 @@ import { useSettings } from './settingsHooks';
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-export function ScheduleScreen(props: { date: string; setDate: (d: string) => void; go: (r: string) => void }) {
+export function ScheduleScreen(props: { date: string; setDate: (d: string) => void; go: (r: string) => void; embedded?: boolean }) {
   const db = useDb();
   const tb = workoutTables(db);
   const ws = weekStartOf(props.date);
@@ -295,7 +295,7 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
   );
 }
 
-export function ActivityEditSheet(props: { a: Activity; onClose: () => void }) {
+export function ActivityEditSheet(props: { a: Activity; onClose: () => void; onRemoved?: () => void }) {
   const db = useDb();
   const [title, setTitle] = useState(props.a.title);
   const [date, setDate] = useState(props.a.date);

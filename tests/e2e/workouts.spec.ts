@@ -6,8 +6,9 @@ const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 test('build, edit, reorder, duplicate, delete drills; schedule; edit a past instance; survives reload', async ({ page }) => {
   await openApp(page, '/train/workouts');
   await expect(page.getByTestId('workouts-empty')).toBeVisible(); // nothing hardcoded
-  await page.getByTestId('add-workout').click();
-  await page.getByTestId('builder-name').fill('Shooting day');
+  await page.getByTestId('new-workout-btn').click();
+  await page.getByTestId('new-workout-name').fill('Shooting day');
+  await page.getByTestId('create-workout-submit').click();
   for (const n of ['Form shooting', 'Ballhandling']) {
     await page.getByTestId('builder-add-drill').click();
     await page.getByTestId('picker-blank').click();
@@ -58,7 +59,7 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   await waitSaved(page);
 
   // edit the historical instance
-  await page.getByTestId('tab-schedule').click();
+  await page.getByTestId('tab-train').click(); await page.getByTestId('train-schedule').click();
   await page.getByTestId('sched-day').fill(iso(past));
   await page.getByTestId('activity-open').click();
   const bh = page.getByTestId('inst-drill').filter({ hasText: 'Ballhandling' });
@@ -78,7 +79,7 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   await expect(page.getByTestId('inst-drill').filter({ hasText: 'Form shooting' }).getByTestId('inst-check')).toHaveAttribute('aria-checked', 'true');
 
   await page.reload();
-  await page.getByTestId('tab-schedule').click();
+  await page.getByTestId('tab-train').click(); await page.getByTestId('train-schedule').click();
   await page.getByTestId('sched-day').fill(iso(past));
   await page.getByTestId('activity-open').click();
   const bh2 = page.getByTestId('inst-drill').filter({ hasText: 'Two-ball dribbling' });
@@ -114,7 +115,7 @@ test('per-drill set size chip shows and edits; Add to schedule warns on overlap 
 
   // existing timed activity 17:00-18:00 today
   const today = iso(new Date());
-  await page.getByTestId('tab-schedule').click();
+  await page.getByTestId('tab-train').click(); await page.getByTestId('train-schedule').click();
   await page.getByTestId('day-add').click();
   await page.getByTestId('add-activity-title').fill('Strength & conditioning');
   await page.getByTestId('add-activity-time').fill('17:00');
@@ -131,6 +132,6 @@ test('per-drill set size chip shows and edits; Add to schedule warns on overlap 
   await expect(page.getByTestId('overlap-warning')).toContainText('Overlaps Strength & conditioning');
   await page.getByTestId('sched-anyway').click(); // non-blocking
   await waitSaved(page);
-  await page.getByTestId('tab-schedule').click();
+  await page.getByTestId('tab-train').click(); await page.getByTestId('train-schedule').click();
   await expect(page.getByTestId('activity')).toHaveCount(2);
 });

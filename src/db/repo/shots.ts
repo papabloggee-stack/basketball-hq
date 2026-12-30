@@ -15,6 +15,10 @@ export interface NewShotInput {
   attempts: string | number | null;
   context?: ShotContext;
   contested?: boolean | null;
+  hand?: 'R' | 'L' | null;
+  takeoff?: '1-foot' | '2-foot' | null;
+  tired?: boolean | null;
+  shotStyle?: 'catch-shoot' | 'off-dribble' | 'off-movement' | null;
   note?: string;
   workoutId?: string | null;
   drillEntryId?: string | null;
@@ -49,6 +53,10 @@ export function buildShot(input: NewShotInput): ShotEntry {
     attempts: c.attempts,
     ...(input.note ? { note: input.note } : {}),
     ...(input.category !== 'ft' && input.contested != null ? { contested: input.contested } : {}),
+    ...(input.hand != null ? { hand: input.hand } : {}),
+    ...(input.takeoff != null ? { takeoff: input.takeoff } : {}),
+    ...(input.tired != null ? { tired: input.tired } : {}),
+    ...(input.shotStyle != null ? { shotStyle: input.shotStyle } : {}),
   });
 }
 
@@ -66,18 +74,25 @@ export interface ShotKey {
   locationId: string | null;
   shotTypeId: string | null;
   contested: boolean | null;
+  hand?: 'R' | 'L' | null;
+  takeoff?: '1-foot' | '2-foot' | null;
+  tired?: boolean | null;
+  shotStyle?: 'catch-shoot' | 'off-dribble' | 'off-movement' | null;
 }
 
-export function keyOf(r: Pick<ShotEntry, 'date' | 'context' | 'workoutId' | 'drillEntryId' | 'category' | 'locationId' | 'shotTypeId' | 'contested'>): ShotKey {
+export function keyOf(r: Pick<ShotEntry, 'date' | 'context' | 'workoutId' | 'drillEntryId' | 'category' | 'locationId' | 'shotTypeId' | 'contested' | 'hand' | 'takeoff' | 'tired' | 'shotStyle'>): ShotKey {
   return {
     date: r.date, context: r.context, workoutId: r.workoutId ?? null, drillEntryId: r.drillEntryId ?? null, category: r.category,
     locationId: r.locationId ?? null, shotTypeId: r.shotTypeId ?? null, contested: r.category !== 'ft' ? (r.contested ?? null) : null,
+    hand: r.hand ?? null, takeoff: r.takeoff ?? null, tired: r.tired ?? null, shotStyle: r.shotStyle ?? null,
   };
 }
 
 export function sameKey(a: ShotKey, b: ShotKey): boolean {
   return a.date === b.date && a.context === b.context && a.workoutId === b.workoutId && a.drillEntryId === b.drillEntryId &&
-    a.category === b.category && a.locationId === b.locationId && a.shotTypeId === b.shotTypeId && a.contested === b.contested;
+    a.category === b.category && a.locationId === b.locationId && a.shotTypeId === b.shotTypeId && a.contested === b.contested &&
+    (a.hand ?? null) === (b.hand ?? null) && (a.takeoff ?? null) === (b.takeoff ?? null) &&
+    (a.tired ?? null) === (b.tired ?? null) && (a.shotStyle ?? null) === (b.shotStyle ?? null);
 }
 
 /** Must run inside a transaction that includes shotEntries. */

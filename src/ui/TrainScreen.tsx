@@ -3,380 +3,667 @@ import { useState } from 'react';
 import { todayLocal } from '../domain/dates';
 import { CATEGORY_LABEL, SHOT_CATEGORIES, type ShotCategory } from '../domain/types';
 import {
-  DRILL_TYPE_CHOICES, DRILL_TYPE_LABEL, STAT_FIELDS, STAT_LABEL, WORKOUT_CATEGORIES, WORKOUT_CATEGORY_LABEL, estimateMinutes, groupOf, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm,
+  DRILL_TYPE_CHOICES, DRILL_TYPE_LABEL, STAT_FIELDS, STAT_LABEL, WORKOUT_CATEGORIES, WORKOUT_CATEGORY_LABEL,
+  estimateMinutes, groupOf, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm,
   type Activity, type Drill, type DrillTypeChoice, type StatField, type WorkoutCategory, type WorkoutTemplate,
 } from '../domain/workouts';
-import { CategoryChip, CategoryIcon, CategoryTile } from './categoryIcons';
+import { CategoryIcon } from './categoryIcons';
 import { DrillEditor } from './DrillEditor';
 import { friendlyMessage } from '../db/errors';
-import { addDrill, createTemplate, deleteDrillPermanently, duplicateTemplate, setActivityDeleted, setActivityStatus, setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables } from '../db/repo/workouts';
+import {
+  addDrill, createTemplate, duplicateTemplate, setActivityDeleted, setActivityStatus,
+  setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables,
+} from '../db/repo/workouts';
 import { useDb } from './context';
-import { Confirm, EmptyState, Sheet, Toast } from './kit';
-import { useTodayActivities } from './homeData';
-import { ActivityChecklist, ActivityEditSheet, AddSheet, WorkoutInstance } from './ScheduleScreen';
-import { CalendarPlus, Check, ChevronDown, Clock, Copy, Ellipsis, Minus, Pencil, Plus, Trash2 } from './icons';
+import { EmptyState, Sheet, Toast } from './kit';
+import { resumeRoute, useTodayActivities, type TodayItem } from './homeData';
+import { ActivityEditSheet, AddSheet, ScheduleScreen } from './ScheduleScreen';
+import { Archive, CalendarPlus, Check, Copy, Ellipsis, Pencil, Play, Plus, Trash2 } from './icons';
 import { AddToScheduleSheet } from './AddToSchedule';
 
-type Section = 'today' | 'workouts' | 'drills';
-export function TrainScreen(props: { go: (route: string) => void; section: Section }) {
-  const tab = (['today', 'workouts', 'drills'] as const).includes(props.section) ? props.section : 'today';
+export type TrainSection = 'today' | 'schedule' | 'workouts' | 'drills';
+
+export function TrainScreen(props: {
+  go: (route: string) => void;
+  section: TrainSection;
+  date: string;
+  setDate: (d: string) => void;
+}) {
+  const tab: TrainSection = (['today', 'schedule', 'workouts', 'drills'] as const).includes(props.section) ? props.section : 'today';
   return (
     <section className="screen" aria-label="Train">
       <div className="seg" role="tablist" aria-label="Train sections">
-        {(['today', 'workouts', 'drills'] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => props.go(`/train/${t}`)} data-testid={`train-${t}`}>{t[0]!.toUpperCase() + t.slice(1)}</button>
+        {([
+          ['today', 'Today'],
+          ['schedule', 'Schedule'],
+          ['workouts', 'Workouts'],
+          ['drills', 'Drills'],
+        ] as [TrainSection, string][]).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={tab === id ? 'on' : ''}
+            onClick={() => props.go(`/train/${id}`)}
+            data-testid={`train-${id}`}
+          >
+            {label}
+          </button>
         ))}
       </div>
-      {tab === 'today' && <TodayTrain go={props.go} />}
-      {tab === 'workouts' && <WorkoutList go={props.go} />}
-      {tab === 'drills' && <DrillLibrary />}
+      {tab === 'today' && <TodayTimeline go={props.go} />}
+      {tab === 'schedule' && <ScheduleScreen date={props.date} setDate={props.setDate} go={props.go} embedded />}
+      {tab === 'workouts' && <WorkoutsTab go={props.go} />}
+      {tab === 'drills' && <DrillsTab />}
     </section>
   );
 }
 
-/** Session memory for expand/collapse state on Train > Today (persists across tab switches during this session). */
-const todayOpenMemory = new Map<string, boolean>();
-
-function fmtDur(min: number | null): string {
-  if (!min) return '';
-  if (min >= 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} m` : ''}`;
-  return `${min} min`;
-}
-
-function TodayTrain(props: { go: (r: string) => void }) {
+/** Pure Read-Mode Today Timeline (SPEC §4.2): zero inline Add a step / Edit / Remove controls. Editing lives in an opaque Bottom Sheet. */
+function TodayTimeline({ go }: { go: (r: string) => void }) {
   const db = useDb();
-  const d = todayLocal();
-  const items = useTodayActivities(d);
-  const [, bump] = useState(0);
-  const [adding, setAdding] = useState(false);
-  const [editAct, setEditAct] = useState<Activity | null>(null);
-  const [delAct, setDelAct] = useState<Activity | null>(null);
+  const today = todayLocal();
+  const items = useTodayActivities(today);
+  const [editing, setEditing] = useState<Activity | null>(null);
+  const [menuItem, setMenuItem] = useState<TodayItem | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
-  const label = new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase();
-  const workoutCount = items?.filter((x) => x.workout).length ?? 0;
 
-  const isWorkoutOpen = (id: string) => {
-    const saved = todayOpenMemory.get(`w:${id}`);
-    return saved !== undefined ? saved : workoutCount <= 1;
-  };
-  const toggleWorkout = (id: string) => {
-    todayOpenMemory.set(`w:${id}`, !isWorkoutOpen(id));
-    bump((n) => n + 1);
-  };
-  const isActOpen = (id: string) => todayOpenMemory.get(`a:${id}`) ?? false;
-  const toggleAct = (id: string) => {
-    todayOpenMemory.set(`a:${id}`, !isActOpen(id));
-    bump((n) => n + 1);
-  };
+  if (items === undefined) return <div className="v3-card-quiet muted">Loading today…</div>;
+
+  // Determine the single "live/next" session for primary ember emphasis
+  const nextLiveId = items.find((it) => it.activity.status !== 'completed' && (!it.workout || it.workout.doneTop < it.workout.topLevel.length))?.activity.id ?? null;
 
   return (
     <>
-      <div className="section-head">
-        <span className="overline accent">Today · {label}</span>
-        <button type="button" className="btn secondary sm" onClick={() => setAdding(true)} data-testid="today-add"><Plus size={18} aria-hidden="true" /> Add</button>
+      <div className="row between" style={{ marginTop: 2 }}>
+        <span className="v3-eyebrow">Today&apos;s timeline</span>
+        <button type="button" className="btn secondary sm" onClick={() => setAddOpen(true)} data-testid="today-add-btn">
+          <Plus size={15} aria-hidden="true" /> Add to today
+        </button>
       </div>
-      {items && items.length === 0 && (
-        <EmptyState title="Nothing scheduled today" body="Pick a saved workout, add a custom activity, or log a quick shot set." testId="today-empty">
-          <div className="btn-row">
-            <button type="button" className="btn primary" onClick={() => props.go('/train/workouts')}><CalendarPlus size={20} aria-hidden="true" /> Add a workout</button>
-            <button type="button" className="btn secondary" onClick={() => setAdding(true)}><Plus size={20} aria-hidden="true" /> Add activity</button>
+
+      {items.length === 0 ? (
+        <div className="v3-empty-card" data-testid="today-empty">
+          <div className="v3-title-md">Nothing scheduled today</div>
+          <p className="muted" style={{ fontSize: 13.5, maxWidth: 280 }}>
+            Add a workout template, team practice, or recovery session — or jump straight into a quick shot set.
+          </p>
+          <div className="row" style={{ gap: 8, marginTop: 4 }}>
+            <button type="button" className="btn primary" onClick={() => setAddOpen(true)}>Add to today</button>
+            <button type="button" className="btn secondary" onClick={() => go('/track')}>Quick shot set</button>
           </div>
-        </EmptyState>
-      )}
-      {items?.map((item) => {
-        if (item.workout) {
-          const w = item.workout;
-          const open = isWorkoutOpen(w.workout.id);
-          const timeMeta = [
-            item.activity.plannedStartMin !== null ? minutesToHhmm(item.activity.plannedStartMin) : null,
-            fmtDur(item.activity.plannedDurationMin) || null,
-            `${w.doneTop} of ${w.topLevel.length} drills`,
-          ].filter(Boolean).join(' · ');
-          return (
-            <div key={w.workout.id} className="card wcard" data-testid="today-workout">
-              <div className="card-head today-whead">
-                <button type="button" className="today-head-main" onClick={() => toggleWorkout(w.workout.id)} aria-expanded={open} aria-label={open ? `Hide drills for ${w.workout.title}` : `Show drills for ${w.workout.title}`}>
-                  <CategoryTile category={w.category} size="sm" testId="today-cat" />
-                  <span className="today-head-text">
-                    <h3>{w.workout.title}</h3>
-                    <small className="meta">{timeMeta}</small>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn today-chev"
-                  aria-expanded={open}
-                  aria-label={open ? 'Hide drills' : 'Show drills'}
-                  onClick={() => toggleWorkout(w.workout.id)}
-                  data-testid="today-workout-toggle"
-                >
-                  <ChevronDown size={22} className={`chev ${open ? 'up' : ''}`} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="progress"><i style={{ width: `${w.topLevel.length ? (w.doneTop / w.topLevel.length) * 100 : 0}%` }} /></div>
-              {open && <WorkoutInstance workoutId={w.workout.id} go={props.go} />}
-            </div>
-          );
-        }
-        const a = item.activity;
-        const open = isActOpen(a.id);
-        const steps = a.steps ?? [];
-        const doneSteps = steps.filter((s) => s.done).length;
-        const partial = a.status === 'planned' && doneSteps > 0 && doneSteps < steps.length;
-        const subParts = [
-          a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : null,
-          fmtDur(a.plannedDurationMin) || null,
-          steps.length ? `${doneSteps}/${steps.length} steps` : (a.status === 'completed' ? 'Completed' : a.status === 'skipped' ? 'Skipped' : 'Planned'),
-        ].filter(Boolean).join(' · ');
-        return (
-          <div key={a.id} className={`card act cat-other ${a.status}`} data-testid="today-activity">
-            <div className="act-head">
-              <button
-                type="button"
-                className={`cbox ${a.status === 'completed' ? 'done' : partial ? 'partial' : ''}`}
-                role="checkbox"
-                aria-checked={a.status === 'completed' ? 'true' : partial ? 'mixed' : 'false'}
-                aria-label={`Mark ${a.title} done`}
-                onClick={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')}
-                data-testid="today-activity-check"
-              >
-                <i>{a.status === 'completed' ? <Check size={18} /> : partial ? <Minus size={18} /> : null}</i>
-              </button>
-              <button type="button" className="today-head-main" onClick={() => toggleAct(a.id)} aria-expanded={open} aria-label={open ? `Hide ${a.title}` : `Show ${a.title}`}>
-                <span className="today-head-text">
-                  <h3>{a.title}</h3>
-                  <small className={partial ? 'accent' : 'meta'}>{subParts}</small>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="icon-btn today-chev"
-                aria-expanded={open}
-                aria-label={open ? 'Hide steps' : 'Show steps'}
-                onClick={() => toggleAct(a.id)}
-                data-testid="today-activity-toggle"
-              >
-                <ChevronDown size={22} className={`chev ${open ? 'up' : ''}`} aria-hidden="true" />
-              </button>
-            </div>
-            {open && (
-              <>
-                {a.notes && <p className="muted act-notes">{a.notes}</p>}
-                <ActivityChecklist activity={a} />
-                <div className="row-actions">
-                  <button type="button" className="secondary sm" onClick={() => setEditAct(a)} data-testid="today-activity-edit">Edit</button>
-                  <button type="button" className="ghost sm danger-text" onClick={() => setDelAct(a)} data-testid="today-activity-del">Remove</button>
+        </div>
+      ) : (
+        <div className="v3-timeline" data-testid="today-timeline">
+          {items.map((item, idx) => {
+            const { activity, workout } = item;
+            const isDone = activity.status === 'completed' || (workout !== null && workout.topLevel.length > 0 && workout.doneTop >= workout.topLevel.length);
+            const isLive = !isDone && activity.id === nextLiveId;
+            const timeLabel = activity.plannedStartMin != null ? minutesToHhmm(activity.plannedStartMin) : '—:—';
+            const cat = workout ? workout.category : 'shooting';
+
+            return (
+              <div key={activity.id} className="v3-tl-row" data-testid={`timeline-item-${activity.id}`}>
+                <div className="v3-tl-time">{timeLabel}</div>
+                <div className="v3-tl-rail" aria-hidden="true">
+                  <span className={`v3-tl-dot ${isDone ? 'done' : isLive ? 'live' : ''}`} />
+                  {idx < items.length - 1 && <span className="v3-tl-line" />}
                 </div>
-              </>
-            )}
-          </div>
-        );
-      })}
-      <button type="button" className="btn ghost wide" onClick={() => props.go('/track')} data-testid="open-quick">Quick shot set (not in a workout)</button>
-      {adding && <AddSheet date={d} onClose={() => setAdding(false)} go={props.go} />}
-      {editAct && <ActivityEditSheet a={editAct} onClose={() => setEditAct(null)} />}
-      {delAct && (
-        <Confirm title={`Remove “${delAct.title}”?`} body="It disappears from today. You can undo right after." action="Remove"
-          onCancel={() => setDelAct(null)}
-          onConfirm={async () => { const a = delAct; setDelAct(null); await setActivityDeleted(db, a.id, true); setToast({ text: `Removed “${a.title}”`, undo: () => void setActivityDeleted(db, a.id, false) }); }} />
-      )}
-      {toast && <Toast text={toast.text} actionLabel={toast.undo ? 'Undo' : undefined} onAction={() => { toast.undo?.(); setToast(null); }} />}
-    </>
-  );
-}
+                <div className={`v3-tl-card ${isLive ? 'live' : isDone ? 'done' : ''}`}>
+                  <div className="row between" style={{ gap: 8 }}>
+                    <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                      <CategoryIcon category={cat} size={18} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {activity.title}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
+                          {activity.plannedDurationMin ? `${activity.plannedDurationMin} min` : 'Flexible'}
+                          {workout ? ` · ${workout.doneTop}/${workout.topLevel.length} drills` : activity.steps?.length ? ` · ${activity.steps.filter((s) => s.done).length}/${activity.steps.length} steps` : ''}
+                        </div>
+                      </div>
+                    </div>
 
-function WorkoutList(props: { go: (r: string) => void }) {
-  const db = useDb();
-  const tb = workoutTables(db);
-  const templates = useLiveQuery(() => tb.templates.orderBy('name').filter((t) => !t.deletedAt).toArray(), [], [] as WorkoutTemplate[]);
-  const lastUsed = useLiveQuery(async () => {
-    const m = new Map<string, string>();
-    for (const w of await tb.workouts.toArray()) if (w.templateId && !w.deletedAt && (m.get(w.templateId) ?? '') < w.date) m.set(w.templateId, w.date);
-    return m;
-  }, [], new Map<string, string>());
-  const [confirm, setConfirm] = useState<WorkoutTemplate | null>(null);
-  const [menu, setMenu] = useState<WorkoutTemplate | null>(null);
-  const [schedule, setSchedule] = useState<WorkoutTemplate | null>(null);
-  const [toast, setToast] = useState<{ text: string; undo?: () => void; view?: string } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [filter, setFilter] = useState<WorkoutCategory | 'all'>('all');
-  const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); } catch (e) { setErr(friendlyMessage(e)); } };
-  const catOf = (t: WorkoutTemplate) => inferWorkoutCategory(t.category, t.nodes);
-  const counts = Object.fromEntries(WORKOUT_CATEGORIES.map((c) => [c, templates.filter((t) => catOf(t) === c).length])) as Record<WorkoutCategory, number>;
-  const sorted = [...templates].filter((t) => filter === 'all' || catOf(t) === filter).sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? '') || a.name.localeCompare(b.name));
-  const lastLabel = (id: string) => { const d = lastUsed.get(id); if (!d) return 'Not used yet'; return d === todayLocal() ? 'Last used: Today' : `Last used: ${new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`; };
-
-  return (
-    <>
-      <div className="section-head">
-        <div><span className="overline accent">Workout library</span><h2>{templates.length} saved workout{templates.length === 1 ? '' : 's'}</h2></div>
-        <button type="button" className="btn primary" data-testid="add-workout" onClick={() => run(async () => { const t = await createTemplate(db, 'New workout', undefined, filter === 'all' ? undefined : filter); props.go(`/train/workout/${t.id}`); })}><Plus size={20} aria-hidden="true" /> Add workout</button>
-      </div>
-      {templates.length > 0 && (
-        <div className="cat-filter" role="radiogroup" aria-label="Filter by type" data-testid="workout-filter">
-          <button type="button" role="radio" aria-checked={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')} data-testid="filter-all">All <b className="num">{templates.length}</b></button>
-          {WORKOUT_CATEGORIES.map((c) => (
-            <button key={c} type="button" role="radio" aria-checked={filter === c} className={`c-${c} ${filter === c ? 'on' : ''}`} onClick={() => setFilter(c)} data-testid={`filter-${c}`} aria-label={`${WORKOUT_CATEGORY_LABEL[c]} (${counts[c]})`}>
-              <CategoryIcon category={c} size={20} /> <b className="num">{counts[c]}</b>
-            </button>
-          ))}
+                    <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                      {workout ? (
+                        <button
+                          type="button"
+                          className={`btn sm ${isLive ? 'primary' : 'secondary'}`}
+                          onClick={() => go(resumeRoute(workout))}
+                          data-testid={`today-start-${activity.id}`}
+                        >
+                          {isDone ? <><Check size={14} aria-hidden="true" /> Review</> : workout.doneTop > 0 ? 'Resume' : <><Play size={13} aria-hidden="true" /> Start</>}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`btn sm ${isDone ? 'secondary' : isLive ? 'primary' : 'secondary'}`}
+                          onClick={() => void setActivityStatus(db, activity.id, isDone ? 'planned' : 'completed')}
+                          data-testid={`today-toggle-${activity.id}`}
+                        >
+                          {isDone ? <><Check size={14} aria-hidden="true" /> Done</> : 'Mark done'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Options for ${activity.title}`}
+                        onClick={() => setMenuItem(item)}
+                        data-testid={`today-menu-${activity.id}`}
+                      >
+                        <Ellipsis size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
-      {err && <p className="error" role="alert">{err}</p>}
-      {templates.length > 0 && sorted.length === 0 && <p className="empty" data-testid="filter-empty">No {filter !== 'all' ? WORKOUT_CATEGORY_LABEL[filter].toLowerCase() : ''} workouts yet. Tap Add workout to build one.</p>}
-      {templates.length === 0 && <EmptyState title="No saved workouts yet" body="Build your own workouts from drills. Nothing is pre-filled — you decide every drill, set size and stat." testId="workouts-empty" />}
-      <ul className="plain" data-testid="workout-list">
-        {sorted.map((t) => {
-          const top = t.nodes.filter((n) => !n.parentKey).length;
-          const est = estimateMinutes(t.nodes);
-          return (
-            <li key={t.id} className="card wcard" data-testid="workout-item">
-              <div className="wcard-head">
-                <button type="button" className="wcard-open" onClick={() => props.go(`/train/workout/${t.id}`)} aria-label={`Open ${t.name}`} data-testid="workout-open">
-                  <CategoryTile category={catOf(t)} testId="workout-cat" />
-                  <span className="grow"><h3>{t.name}</h3>
-                    <span className="wcard-meta compact-only">{WORKOUT_CATEGORY_LABEL[catOf(t)]} · {top} drill{top === 1 ? '' : 's'}{(t.targetMinutes || est > 0) ? ` · ${t.targetMinutes ? '' : '≈'} ${t.targetMinutes || est} min` : ''}</span>
-                    <span className="desk-only">
-                      {t.description?.trim() && <p className="meta wfocus">{t.description}</p>}
-                      <span className="chips"><CategoryChip category={catOf(t)} /><span className="chip">{top} drill{top === 1 ? '' : 's'}</span>{(t.targetMinutes || est > 0) && <span className="chip"><Clock size={14} aria-hidden="true" /> {t.targetMinutes ? `${t.targetMinutes}` : `≈ ${est}`} min</span>}<span className="chip">{lastLabel(t.id)}</span></span>
-                    </span>
-                  </span>
-                </button>
-                <button type="button" className="icon-btn" aria-label={`More actions for ${t.name}`} onClick={() => setMenu(t)} data-testid="workout-menu"><Ellipsis size={24} aria-hidden="true" /></button>
-              </div>
-              <div className="btn-grid desk-only">
-                <button type="button" className="btn secondary" onClick={() => setSchedule(t)} data-testid="schedule-workout-btn"><CalendarPlus size={20} aria-hidden="true" /> Add to schedule</button>
-                <button type="button" className="btn secondary" onClick={() => props.go(`/train/workout/${t.id}`)} data-testid="edit-workout-btn"><Pencil size={20} aria-hidden="true" /> Edit</button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {menu && (
-        <Sheet title={menu.name} onClose={() => setMenu(null)} testId="workout-menu-sheet">
-          <ul className="plain menu-list">
-            <li><button type="button" className="list-row nav" data-testid="edit-workout" onClick={() => { const t = menu; setMenu(null); props.go(`/train/workout/${t.id}`); }}><Pencil size={20} /> <span className="grow"><b>Edit workout</b></span></button></li>
-            <li><button type="button" className="list-row nav" data-testid="duplicate-workout" onClick={() => { const t = menu; setMenu(null); void run(async () => { const c = await duplicateTemplate(db, t.id); setToast({ text: `Duplicated “${t.name}”` }); props.go(`/train/workout/${c.id}`); }); }}><Copy size={20} /> <span className="grow"><b>Duplicate</b></span></button></li>
-            <li><button type="button" className="list-row nav" data-testid="schedule-workout" onClick={() => { const t = menu; setMenu(null); setSchedule(t); }}><CalendarPlus size={20} /> <span className="grow"><b>Add to schedule</b></span></button></li>
-            <li><button type="button" className="list-row nav danger-text" data-testid="delete-workout" onClick={() => { const t = menu; setMenu(null); setConfirm(t); }}><Trash2 size={20} /> <span className="grow"><b>Delete</b></span><small className="meta">Undo right after</small></button></li>
-          </ul>
+
+      {menuItem && (
+        <Sheet title={menuItem.activity.title} onClose={() => setMenuItem(null)} testId="today-action-sheet">
+          <div className="v3-action-list" style={{ marginTop: 10 }}>
+            {menuItem.workout && (
+              <button
+                type="button"
+                className="v3-action-item"
+                onClick={() => {
+                  const r = resumeRoute(menuItem.workout!);
+                  setMenuItem(null);
+                  go(r);
+                }}
+              >
+                <Play size={18} aria-hidden="true" /> Open workout tracker
+              </button>
+            )}
+            <button
+              type="button"
+              className="v3-action-item"
+              onClick={() => {
+                const a = menuItem.activity;
+                setMenuItem(null);
+                setEditing(a);
+              }}
+              data-testid="today-action-edit"
+            >
+              <Pencil size={18} aria-hidden="true" /> Edit session &amp; steps
+            </button>
+            <div className="divider" style={{ margin: '6px 0' }} />
+            <button
+              type="button"
+              className="v3-action-item danger"
+              onClick={async () => {
+                const a = menuItem.activity;
+                setMenuItem(null);
+                await setActivityDeleted(db, a.id, true);
+                setToast({
+                  text: `Removed "${a.title}" from today`,
+                  undo: () => void setActivityDeleted(db, a.id, false),
+                });
+              }}
+              data-testid="today-action-remove"
+            >
+              <Trash2 size={18} aria-hidden="true" /> Remove from today
+            </button>
+          </div>
         </Sheet>
       )}
-      {confirm && (
-        <Confirm title={`Delete “${confirm.name}”?`} body="The workout is removed from your library. Workouts already on your schedule (past or future) are NOT changed. You can undo right after."
-          action="Delete workout" onCancel={() => setConfirm(null)}
-          onConfirm={() => run(async () => { const t = confirm; setConfirm(null); await setTemplateDeleted(db, t.id, true); setToast({ text: `“${t.name}” deleted`, undo: () => void setTemplateDeleted(db, t.id, false) }); })} />
+
+      {editing && (
+        <ActivityEditSheet
+          a={editing}
+          onClose={() => setEditing(null)}
+          onRemoved={() => {
+            const a = editing;
+            setEditing(null);
+            setToast({
+              text: `Removed "${a.title}"`,
+              undo: () => void setActivityDeleted(db, a.id, false),
+            });
+          }}
+        />
       )}
-      {schedule && <AddToScheduleSheet template={schedule} onClose={() => setSchedule(null)} onDone={(r) => { setSchedule(null); setToast({ text: `Added to ${new Date(`${r.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}${r.start !== null ? ` · ${minutesToHhmm(r.start)}` : ''}`, view: r.date }); }} />}
-      {toast && <Toast text={toast.text} actionLabel={toast.undo ? 'Undo' : toast.view ? 'View' : undefined} onAction={() => { toast.undo?.(); if (toast.view) props.go(`/schedule/${toast.view}`); setToast(null); }} testId="train-toast" />}
+
+      {addOpen && <AddSheet date={today} onClose={() => setAddOpen(false)} go={(r) => { setAddOpen(false); go(r); }} />}
+      {toast && <Toast text={toast.text} actionLabel={toast.undo ? 'Undo' : undefined} onAction={toast.undo ? () => { toast.undo?.(); setToast(null); } : undefined} onDone={() => setToast(null)} />}
     </>
   );
 }
 
-export function StatFieldPicker(props: { value: StatField[]; onChange: (v: StatField[]) => void; testId?: string }) {
-  return (
-    <div className="chips" aria-label="Extra stats" data-testid={props.testId}>
-      {STAT_FIELDS.map((f) => {
-        const on = props.value.includes(f);
-        return (
-          <button key={f} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => props.onChange(on ? props.value.filter((x) => x !== f) : [...props.value, f])} data-testid={props.testId ? `${props.testId}-${f}` : undefined}>
-            {STAT_LABEL[f]}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-export function CategorySelect(props: { value: ShotCategory | null; onChange: (c: ShotCategory | null) => void; testId?: string; shootingOnly?: boolean }) {
-  return (
-    <select value={props.value ?? ''} onChange={(e) => props.onChange((e.target.value || null) as ShotCategory | null)} aria-label="Shooting category" data-testid={props.testId}>
-      {!props.shootingOnly && <option value="">No shooting (check-off)</option>}
-      {SHOT_CATEGORIES.filter((c) => !props.shootingOnly || c !== 'finishing').map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
-    </select>
-  );
-}
-
-function DrillLibrary() {
+/** Saved workout templates library */
+function WorkoutsTab({ go }: { go: (r: string) => void }) {
   const db = useDb();
-  const tb = workoutTables(db);
-  const drills = useLiveQuery(() => tb.drills.orderBy('name').toArray(), [], [] as Drill[]);
+  const templates = useLiveQuery(async () => (await workoutTables(db).templates.toArray()).filter((t) => !t.deletedAt), [db]);
+  const [catFilter, setCatFilter] = useState<'all' | WorkoutCategory>('all');
+  const [newOpen, setNewOpen] = useState(false);
   const [name, setName] = useState('');
-  const [cat, setCat] = useState<ShotCategory>('three');
-  const [drillType, setDrillType] = useState<DrillTypeChoice>('shooting');
-  const [err, setErr] = useState<string | null>(null);
-  const [edit, setEdit] = useState<Drill | null>(null);
-  const [confirmDel, setConfirmDel] = useState<Drill | null>(null);
-  const run = async (f: () => Promise<unknown>) => { setErr(null); try { await f(); } catch (e) { setErr(friendlyMessage(e)); } };
-  const subtitle = (d: Drill) => {
-    const k = kindOf(d);
-    if (k === 'lift') return `Gym lift · ${liftTargetText(d.lift)}`;
-    if (d.category) return `${CATEGORY_LABEL[d.category]} · set of ${d.setSize}`;
-    const g = groupOf(d);
-    const label = g === 'handling' ? 'Dribbling' : g === 'finishing' ? 'Finishing' : 'Check-off';
-    return d.targetMinutes ? `${label} · ${d.targetMinutes} min` : label;
-  };
+  const [cat, setCat] = useState<WorkoutCategory>('shooting');
+  const [scheduleTpl, setScheduleTpl] = useState<WorkoutTemplate | null>(null);
+  const [menuTpl, setMenuTpl] = useState<WorkoutTemplate | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+
+  const visible = (templates ?? []).filter((t) => catFilter === 'all' || inferWorkoutCategory(t.category, t.nodes) === catFilter);
+
+  async function onCreate() {
+    if (!name.trim()) return;
+    const t = await createTemplate(db, name.trim(), undefined, cat);
+    setName('');
+    setNewOpen(false);
+    go(`/train/workout/${t.id}`);
+  }
+
   return (
     <>
-      <div className="card">
-        <h2>New drill</h2>
-        <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. One-dribble pull-ups" data-testid="new-drill-name" /></label>
-        <div className="seg kind-seg kind-seg-4" role="radiogroup" aria-label="Drill type">
-          {DRILL_TYPE_CHOICES.map((t) => (
-            <button key={t} type="button" role="radio" aria-checked={drillType === t} className={drillType === t ? 'on' : ''} onClick={() => setDrillType(t)} data-testid={`new-drill-kind-${t}`}>
-              {DRILL_TYPE_LABEL[t]}
-            </button>
-          ))}
-        </div>
-        {drillType === 'shooting' && <label className="field"><span>Shooting</span><CategorySelect shootingOnly value={cat} onChange={(c) => c && setCat(c)} /></label>}
-        {drillType === 'dribbling' && <p className="meta">Check-off / timed dribbling drill. Tap Edit after adding to set minutes or notes.</p>}
-        {drillType === 'finishing' && <p className="meta">Tracks makes &amp; attempts (Finishing). Tap Edit after adding to change set size.</p>}
-        {drillType === 'lift' && <p className="meta">Starts as 3 × 8. Tap Edit after adding to set reps, weight and rest.</p>}
-        <button type="button" className="btn primary wide" onClick={() => run(async () => {
-          if (drillType === 'lift') await addDrill(db, { name, category: null, kind: 'lift', group: 'gym', lift: { sets: 3, reps: '8', weightKg: null, restSec: 90 } });
-          else if (drillType === 'dribbling') await addDrill(db, { name, category: null, kind: 'skill', group: 'handling' });
-          else if (drillType === 'finishing') await addDrill(db, { name, category: 'finishing', kind: 'shooting', group: 'finishing' });
-          else await addDrill(db, { name, category: cat, kind: 'shooting', group: 'shooting' });
-          setName('');
-        })} data-testid="new-drill-save">Add drill</button>
-        {err && <p className="error" role="alert">{err}</p>}
+      <div className="row between">
+        <span className="v3-eyebrow">Workout templates</span>
+        <button type="button" className="btn secondary sm" onClick={() => setNewOpen(true)} data-testid="new-workout-btn">
+          <Plus size={15} aria-hidden="true" /> New
+        </button>
       </div>
-      {drills.length === 0 && <EmptyState title="Drill library is empty" body="Drills you add here can be reused in any workout." />}
-      <ul className="plain" data-testid="drill-list">
-        {drills.map((d) => (
-          <li key={d.id} className={`card drill-item ${d.deletedAt ? 'archived' : ''}`} data-testid="drill-item">
-            <CategoryTile category={groupOf(d)} size="sm" testId="drill-cat" />
-            <div className="grow"><b>{d.name}</b><div className="muted">{subtitle(d)}{d.statFields?.length ? ` · ${d.statFields.map((f) => STAT_LABEL[f]).join(', ')}` : ''}</div></div>
-            <div className="row-actions">
-              <button type="button" className="btn secondary" onClick={() => setEdit(d)} data-testid="edit-drill">Edit</button>
-              <button type="button" className="btn ghost" onClick={() => run(() => setDrillDeleted(db, d.id, !d.deletedAt))} data-testid="archive-drill">{d.deletedAt ? 'Restore' : 'Archive'}</button>
-              <button type="button" className="btn ghost danger-text" onClick={() => setConfirmDel(d)} data-testid="delete-drill">Delete</button>
-            </div>
-          </li>
+
+      <div className="row" style={{ overflowX: 'auto', gap: 6, paddingBottom: 2 }}>
+        <button type="button" className={`v3-pill ${catFilter === 'all' ? 'active' : ''}`} style={{ cursor: 'pointer' }} onClick={() => setCatFilter('all')} data-testid="filter-all">All</button>
+        {WORKOUT_CATEGORIES.map((c) => (
+          <button key={c} type="button" className={`v3-pill ${catFilter === c ? 'active' : ''}`} style={{ cursor: 'pointer' }} onClick={() => setCatFilter(c)} data-testid={`filter-${c}`}>
+            {WORKOUT_CATEGORY_LABEL[c]}
+          </button>
         ))}
-      </ul>
-      {edit && <DrillEditSheet drill={edit} onClose={() => setEdit(null)} save={(patch) => updateDrill(db, edit.id, patch)} />}
-      {confirmDel && (
-        <Confirm
-          title="Delete this drill permanently?"
-          body={`“${confirmDel.name}” will be removed from your drill library. Past workouts, scheduled days and logged results that used it stay intact.`}
-          action="Delete permanently"
-          onCancel={() => setConfirmDel(null)}
-          onConfirm={() => run(async () => { const d = confirmDel; setConfirmDel(null); await deleteDrillPermanently(db, d.id); })}
+      </div>
+
+      {visible.length === 0 ? (
+        <EmptyState title="No workout templates" body="Create a reusable workout template to schedule in one tap." testId="workouts-empty" />
+      ) : (
+        <div className="col" style={{ gap: 8 }}>
+          {visible.map((t) => {
+            const c = inferWorkoutCategory(t.category, t.nodes);
+            return (
+              <div key={t.id} className="v3-drill-row" data-testid="workout-item">
+                <button
+                  type="button"
+                  className="row"
+                  style={{ gap: 10, minWidth: 0, flex: 1, background: 'transparent', border: 'none', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}
+                  onClick={() => go(`/train/workout/${t.id}`)}
+                >
+                  <span data-testid="workout-cat" data-category={c}><CategoryIcon category={c} size={18} /></span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
+                      {t.nodes.length} drills · ~{estimateMinutes(t.nodes)} min
+                    </div>
+                  </div>
+                </button>
+                <div className="row" style={{ gap: 6 }}>
+                  <button type="button" className="btn secondary sm" onClick={() => setScheduleTpl(t)} data-testid={`schedule-tpl-${t.id}`}>
+                    <CalendarPlus size={14} aria-hidden="true" /> Schedule
+                  </button>
+                  <button type="button" className="icon-btn" aria-label={`More for ${t.name}`} onClick={() => setMenuTpl(t)} data-testid="workout-menu">
+                    <Ellipsis size={18} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {newOpen && (
+        <Sheet title="New workout template" onClose={() => setNewOpen(false)} testId="new-workout-sheet">
+          <div className="col" style={{ gap: 12, marginTop: 10 }}>
+            <label className="field">
+              <span>Workout name</span>
+              <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Guard Shooting & Finishing" data-testid="new-workout-name" />
+            </label>
+            <div className="field">
+              <span>Category</span>
+              <div className="grid-2" style={{ gap: 8 }}>
+                {WORKOUT_CATEGORIES.map((c) => (
+                  <button key={c} type="button" className={`btn sm ${cat === c ? 'primary' : 'secondary'}`} onClick={() => setCat(c)}>
+                    {WORKOUT_CATEGORY_LABEL[c]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <button type="button" className="btn primary wide v3-lg" disabled={!name.trim()} onClick={() => void onCreate()} data-testid="create-workout-submit">
+              Create &amp; add drills
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {menuTpl && (
+        <Sheet title={menuTpl.name} onClose={() => setMenuTpl(null)}>
+          <div className="v3-action-list" style={{ marginTop: 10 }}>
+            <button type="button" className="v3-action-item" onClick={() => { const t = menuTpl; setMenuTpl(null); setScheduleTpl(t); }} data-testid="schedule-workout"><CalendarPlus size={18} aria-hidden="true" /> Schedule</button>
+            <button type="button" className="v3-action-item" onClick={() => { const id = menuTpl.id; setMenuTpl(null); go(`/train/workout/${id}`); }} data-testid="edit-workout">
+              <Pencil size={18} aria-hidden="true" /> Edit template
+            </button>
+            <button type="button" className="v3-action-item" onClick={async () => { const id = menuTpl.id; setMenuTpl(null); await duplicateTemplate(db, id); setToast({ text: 'Template duplicated' }); }}>
+              <Copy size={18} aria-hidden="true" /> Duplicate
+            </button>
+            <div className="divider" style={{ margin: '6px 0' }} />
+            <button
+              type="button"
+              className="v3-action-item danger"
+              onClick={async () => {
+                const t = menuTpl;
+                setMenuTpl(null);
+                await setTemplateDeleted(db, t.id, true);
+                setToast({ text: `Deleted "${t.name}"`, undo: () => void setTemplateDeleted(db, t.id, false) });
+              }}
+            >
+              <Trash2 size={18} aria-hidden="true" /> Delete template
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {scheduleTpl && <AddToScheduleSheet template={scheduleTpl} onClose={() => setScheduleTpl(null)} onDone={() => { setScheduleTpl(null); setToast({ text: 'Added to schedule' }); }} />}
+      {toast && <Toast text={toast.text} actionLabel={toast.undo ? 'Undo' : undefined} onAction={toast.undo ? () => { toast.undo?.(); setToast(null); } : undefined} onDone={() => setToast(null)} />}
+    </>
+  );
+}
+
+/** Browse-first Drill Library (SPEC §4.6): + New sheet, search + filter chips, ⋯ overflow sheet with separated red Delete + 5s Undo toast. */
+function DrillsTab() {
+  const db = useDb();
+  const drills = useLiveQuery(async () => (await workoutTables(db).drills.orderBy('name').toArray()).filter((d) => !d.deletedAt), [db]);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | 'shooting' | 'finishing' | 'ball_handling' | 'gym'>('all');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [menuDrill, setMenuDrill] = useState<Drill | null>(null);
+  const [editing, setEditing] = useState<Drill | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+
+  const visible = (drills ?? []).filter((d) => {
+    if (search.trim() && !d.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
+    if (filter === 'all') return true;
+    const g = groupOf(d);
+    if (filter === 'shooting') return g === 'shooting';
+    if (filter === 'finishing') return g === 'finishing';
+    if (filter === 'ball_handling') return g === 'handling';
+    return g === 'gym';
+  });
+
+  async function onDeleteDrill(d: Drill) {
+    setMenuDrill(null);
+    await setDrillDeleted(db, d.id, true);
+    setToast({
+      text: `Deleted "${d.name}"`,
+      undo: () => void setDrillDeleted(db, d.id, false),
+    });
+  }
+
+  async function onDuplicateDrill(d: Drill) {
+    setMenuDrill(null);
+    await addDrill(db, {
+      name: `${d.name} (copy)`,
+      kind: kindOf(d),
+      group: groupOf(d),
+      category: d.category ?? null,
+      setSize: d.setSize ?? null,
+      lift: d.lift ?? null,
+      statFields: d.statFields ?? [],
+      description: d.description ?? '',
+    });
+    setToast({ text: `Duplicated "${d.name}"` });
+  }
+
+  return (
+    <>
+      <div className="row between">
+        <span className="v3-eyebrow">Drills · {visible.length}</span>
+        <button type="button" className="btn secondary sm" onClick={() => setCreateOpen(true)} data-testid="drill-new-btn">
+          <Plus size={15} aria-hidden="true" /> New
+        </button>
+      </div>
+
+      <input
+        type="search"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search drills…"
+        aria-label="Search drills"
+        data-testid="drill-search"
+      />
+
+      <div className="row" style={{ overflowX: 'auto', gap: 6, paddingBottom: 2 }}>
+        {([
+          ['all', 'All'],
+          ['shooting', 'Shooting'],
+          ['finishing', 'Finishing'],
+          ['ball_handling', 'Ball Handling'],
+          ['gym', 'Gym'],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`v3-pill ${filter === id ? 'active' : ''}`}
+            style={{ cursor: 'pointer' }}
+            onClick={() => setFilter(id)}
+            data-testid={`drill-filter-${id}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {visible.length === 0 ? (
+        <EmptyState title="No drills match" body="Tap + New to create a shooting, finishing, dribbling, or gym drill." />
+      ) : (
+        <div className="col" style={{ gap: 8 }} data-testid="drill-list">
+          {visible.map((d) => {
+            const k = kindOf(d);
+            const meta = k === 'lift'
+              ? liftTargetText(d.lift)
+              : d.category
+                ? `${CATEGORY_LABEL[d.category]}${d.setSize ? ` · ${d.setSize}/spot` : ''}`
+                : DRILL_TYPE_LABEL[k as DrillTypeChoice] ?? 'Drill';
+            return (
+              <div key={d.id} className="v3-drill-row" data-testid={`drill-row-${d.id}`}>
+                <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <CategoryIcon category={groupOf(d)} size={18} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>{meta}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Options for ${d.name}`}
+                  onClick={() => setMenuDrill(d)}
+                  data-testid={`drill-menu-${d.id}`}
+                >
+                  <Ellipsis size={18} aria-hidden="true" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {menuDrill && (
+        <Sheet title={menuDrill.name} onClose={() => setMenuDrill(null)} testId="drill-action-sheet">
+          <div className="v3-action-list" style={{ marginTop: 10 }}>
+            <button
+              type="button"
+              className="v3-action-item"
+              onClick={() => {
+                const d = menuDrill;
+                setMenuDrill(null);
+                setEditing(d);
+              }}
+              data-testid="drill-action-edit"
+            >
+              <Pencil size={18} aria-hidden="true" /> Edit drill
+            </button>
+            <button
+              type="button"
+              className="v3-action-item"
+              onClick={() => void onDuplicateDrill(menuDrill)}
+              data-testid="drill-action-duplicate"
+            >
+              <Copy size={18} aria-hidden="true" /> Duplicate
+            </button>
+            <button
+              type="button"
+              className="v3-action-item"
+              onClick={() => void onDeleteDrill(menuDrill)}
+              data-testid="drill-action-archive"
+            >
+              <Archive size={18} aria-hidden="true" /> Archive (move to Trash)
+            </button>
+            <div className="divider" style={{ margin: '6px 0' }} />
+            <button
+              type="button"
+              className="v3-action-item danger"
+              onClick={() => void onDeleteDrill(menuDrill)}
+              data-testid="drill-action-delete"
+            >
+              <Trash2 size={18} aria-hidden="true" /> Delete drill
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {createOpen && (
+        <CreateDrillSheet
+          onClose={() => setCreateOpen(false)}
+          onCreated={(n) => {
+            setCreateOpen(false);
+            setToast({ text: `Added "${n}"` });
+          }}
+        />
+      )}
+
+      {editing && (
+        <Sheet title="Edit drill" onClose={() => setEditing(null)} testId="drill-edit-sheet">
+          <DrillEditor
+            node={editing}
+            inline
+            onSave={async (patch) => {
+              await updateDrill(db, editing.id, patch);
+              setEditing(null);
+              setToast({ text: 'Drill updated' });
+            }}
+            onClose={() => setEditing(null)}
+          />
+        </Sheet>
+      )}
+
+      {toast && (
+        <Toast
+          text={toast.text}
+          actionLabel={toast.undo ? 'Undo' : undefined} onAction={toast.undo ? () => { toast.undo?.(); setToast(null); } : undefined}
+          onDone={() => setToast(null)}
         />
       )}
     </>
   );
 }
 
-function DrillEditSheet(props: { drill: Drill; onClose: () => void; save: (p: Partial<Drill>) => Promise<void> }) {
-  const d = props.drill;
+function CreateDrillSheet(props: { onClose: () => void; onCreated: (name: string) => void }) {
+  const db = useDb();
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<DrillTypeChoice>('shooting');
+  const [cat, setCat] = useState<ShotCategory>('three');
+  const [target, setTarget] = useState('10');
+  const [sets, setSets] = useState('3');
+  const [reps, setReps] = useState('8');
+  const [weight, setWeight] = useState('');
+  const [statFields, setStatFields] = useState<StatField[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit() {
+    if (!name.trim()) return;
+    setErr(null);
+    try {
+      const drillKind = kind === 'dribbling' ? 'skill' : kind === 'finishing' ? 'shooting' : kind;
+      const drillGroup: WorkoutCategory = kind === 'dribbling' ? 'handling' : kind === 'lift' ? 'gym' : kind === 'finishing' ? 'finishing' : 'shooting';
+      await addDrill(db, {
+        name: name.trim(),
+        kind: drillKind,
+        group: drillGroup,
+        category: kind === 'shooting' ? cat : kind === 'finishing' ? 'finishing' : null,
+        setSize: kind === 'shooting' || kind === 'finishing' ? Math.max(1, Number(target) || 10) : undefined,
+        lift: kind === 'lift' ? { sets: Math.max(1, Number(sets) || 3), reps: reps.trim() || '8', weightKg: weight.trim() ? Number(weight) : null } : null,
+        statFields: kind === 'dribbling' ? statFields : [],
+      });
+      props.onCreated(name.trim());
+    } catch (e) {
+      setErr(friendlyMessage(e));
+    }
+  }
+
   return (
-    <Sheet title="Edit drill" onClose={props.onClose} testId="drill-sheet">
-      <p className="muted">Changes apply to future use. Workouts already built or scheduled keep their own copy.</p>
-      <DrillEditor node={{ name: d.name, category: d.category, setSize: d.setSize, statFields: d.statFields, notes: d.description, kind: d.kind, group: d.group, lift: d.lift, targetMinutes: d.targetMinutes }}
-        onClose={props.onClose}
-        onSave={(p) => props.save({ name: p.name, category: p.category ?? null, ...(p.setSize !== undefined ? { setSize: p.setSize } : {}), statFields: p.statFields, description: p.notes ?? '', kind: p.kind, group: p.group, lift: p.lift, targetMinutes: p.targetMinutes })} />
+    <Sheet title="New drill" onClose={props.onClose} testId="drill-create-sheet">
+      <div className="col" style={{ gap: 12, marginTop: 10 }}>
+        {err && <div className="banner danger">{err}</div>}
+        <label className="field">
+          <span>Drill name</span>
+          <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. 5-Spot Catch & Shoot 3s" data-testid="drill-create-name" />
+        </label>
+        <div className="field">
+          <span>Drill type</span>
+          <div className="grid-2" style={{ gap: 8 }}>
+            {DRILL_TYPE_CHOICES.map((c) => (
+              <button key={c} type="button" className={`btn sm ${kind === c ? 'primary' : 'secondary'}`} onClick={() => setKind(c)} data-testid={`drill-type-${c}`}>
+                {DRILL_TYPE_LABEL[c]}
+              </button>
+            ))}
+          </div>
+        </div>
+        {kind === 'shooting' && (
+          <div className="field">
+            <span>Shot category</span>
+            <div className="grid-2" style={{ gap: 8 }}>
+              {SHOT_CATEGORIES.map((c) => (
+                <button key={c} type="button" className={`btn sm ${cat === c ? 'primary' : 'secondary'}`} onClick={() => setCat(c)}>
+                  {CATEGORY_LABEL[c]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {(kind === 'shooting' || kind === 'finishing') && (
+          <label className="field">
+            <span>Shots per set</span>
+            <input type="number" inputMode="numeric" min={1} max={100} value={target} onChange={(e) => setTarget(e.target.value)} />
+          </label>
+        )}
+        {kind === 'dribbling' && (
+          <div className="field">
+            <span>Track optional metrics</span>
+            <StatFieldPicker value={statFields} onChange={setStatFields} />
+          </div>
+        )}
+        {kind === 'lift' && (
+          <div className="grid-3" style={{ gap: 8 }}>
+            <label className="field"><span>Sets</span><input type="number" inputMode="numeric" value={sets} onChange={(e) => setSets(e.target.value)} /></label>
+            <label className="field"><span>Reps</span><input type="number" inputMode="numeric" value={reps} onChange={(e) => setReps(e.target.value)} /></label>
+            <label className="field"><span>kg (opt)</span><input type="number" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} /></label>
+          </div>
+        )}
+        <button type="button" className="btn primary wide v3-lg" disabled={!name.trim()} onClick={() => void submit()} data-testid="drill-create-submit">
+          Save drill
+        </button>
+      </div>
     </Sheet>
+  );
+}
+
+
+export function StatFieldPicker(props: { value: StatField[]; onChange: (v: StatField[]) => void; testId?: string }) {
+  const toggle = (f: StatField) => props.onChange(props.value.includes(f) ? props.value.filter((x) => x !== f) : [...props.value, f]);
+  return (
+    <div className="chips" role="group" aria-label="Optional stats to record" data-testid={props.testId}>
+      {STAT_FIELDS.map((f) => (
+        <button key={f} type="button" className={props.value.includes(f) ? 'on' : ''} onClick={() => toggle(f)}>{STAT_LABEL[f]}</button>
+      ))}
+    </div>
   );
 }

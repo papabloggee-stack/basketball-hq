@@ -15,10 +15,10 @@ import { setDrillCompleted, setDrillEntrySetSize, workoutTables } from '../db/re
 import { createTapQueue } from '../db/tapQueue';
 import { useDb } from './context';
 import { liveLeaves, routeForEntry } from './homeData';
-import { Check, ListChecks, MapPin, Minus, Plus, Share2, Undo2, ChevronRight } from './icons';
+import { Check, ListChecks, MapPin, Minus, Plus, RefreshCw, Share2, Sun, Undo2, ChevronRight } from './icons';
 import { SetSizePicker, Sheet, Toast } from './kit';
 import { typesFor } from './LogScreen';
-import { buzz, useSettings } from './settingsHooks';
+import { buzz, getCourtMode, HAPTICS, setCourtMode, useSettings } from './settingsHooks';
 
 const CATS: ShotCategory[] = ['three', 'mid', 'finishing', 'ft'];
 const PCT_LABEL: Record<ShotCategory, string> = { three: '3PT %', mid: 'MID %', finishing: 'FIN %', ft: 'FT %' };
@@ -86,12 +86,36 @@ function ShotTracker(props: TrackerProps) {
 
   const [shotTypeId, setShotTypeId] = useState<string>('');
   const [contested, setContested] = useState<boolean>(false); // Open by default in workouts (PIXEL §9.5.3)
+  const [hand, setHand] = useState<'R' | 'L'>('R');
+  const [takeoff, setTakeoff] = useState<'1-foot' | '2-foot'>('2-foot');
+  const [tired, setTired] = useState<boolean>(false);
+  const [shotStyle, setShotStyle] = useState<'catch-shoot' | 'off-dribble' | 'off-movement'>('catch-shoot');
+  const [courtGlare, setCourtGlare] = useState<boolean>(() => getCourtMode());
+  const [repeatOrder, setRepeatOrder] = useState<string[] | null>(null);
+  const [celebrating, setCelebrating] = useState<boolean>(false);
+  const [drillBanner, setDrillBanner] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [setTaps, setSetTaps] = useState(0);
   const [sheet, setSheet] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Last session's spots for one-tap "Repeat last spots" (APEX §2)
+  const lastSessionSpots = useLiveQuery(async () => {
+    const all = await db.shotEntries.where('category').equals(category).toArray();
+    const prior = all
+      .filter((r) => !r.deletedAt && r.locationId && r.attempts > 0 && (r.date < date || (drillMode && r.drillEntryId !== props.drillEntryId)))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+    if (!prior.length) return [] as string[];
+    const lastDate = prior[0]!.date;
+    const seen: string[] = [];
+    for (const r of prior) {
+      if (r.date !== lastDate) break;
+      if (r.locationId && !seen.includes(r.locationId)) seen.push(r.locationId);
+    }
+    return seen;
+  }, [db, category, date, drillMode, props.drillEntryId], [] as string[]);
 
   const typeOptions = typesFor(category, types);
   useEffect(() => {
@@ -118,7 +142,11 @@ function ShotTracker(props: TrackerProps) {
   const keyFor = useCallback((locationId: string): ShotKey => ({
     date, context: 'practice', workoutId: drillMode ? (drill?.workoutId ?? null) : null, drillEntryId: drillMode ? props.drillEntryId! : null,
     category, locationId, shotTypeId: shotTypeId || null, contested: category === 'ft' ? null : contested,
-  }), [date, drillMode, drill?.workoutId, props.drillEntryId, category, shotTypeId, contested]);
+    hand: category === 'finishing' ? hand : null,
+    takeoff: category === 'finishing' ? takeoff : null,
+    tired: category === 'ft' ? tired : null,
+    shotStyle: category === 'three' || category === 'mid' ? shotStyle : null,
+  }), [date, drillMode, drill?.workoutId, props.drillEntryId, category, shotTypeId, contested, hand, takeoff, tired, shotStyle]);
   const selectSpot = useCallback((id: string) => { setSelected(id); setSetTaps(0); }, []);
 
   const showToast = (text: string) => {
@@ -127,17 +155,26 @@ function ShotTracker(props: TrackerProps) {
     toastTimer.current = setTimeout(() => setToast(null), 6000);
   };
   const nextSpot = (from = selected) => {
-    const order = spots.map((s) => s.location.id);
+    const base = spots.map((s) => s.location.id);
+    const order = repeatOrder && repeatOrder.length ? [...repeatOrder.filter((id) => base.includes(id)), ...base.filter((id) => !repeatOrder.includes(id))] : base;
     const i = order.indexOf(from ?? '');
     const after = [...order.slice(i + 1), ...order.slice(0, i + 1)];
-    const target = after.find((id) => spots.find((s) => s.location.id === id)!.agg.attempts === 0 && id !== from) ?? after[0] ?? null;
+    const target = after.find((id) => spots.find((s) => s.location.id === id)?.agg.attempts === 0 && id !== from) ?? after[0] ?? null;
     setSelected(target);
     setSetTaps(0);
   };
 
+  function applyRepeatLastSpots() {
+    if (!lastSessionSpots.length) return;
+    setRepeatOrder(lastSessionSpots);
+    const first = lastSessionSpots.find((id) => spots.some((s) => s.location.id === id));
+    if (first) { setSelected(first); setSetTaps(0); }
+    showToast(`Loaded ${lastSessionSpots.length} spots from last session`);
+  }
+
   async function tap(kind: 'make' | 'miss') {
     if (!sel) return;
-    buzz(settings.vibration);
+    buzz(settings.vibration, kind === 'make' ? HAPTICS.make : HAPTICS.miss);
     setErr(null);
     const name = sel.location.name;
     const taps = setTaps + 1;
@@ -148,6 +185,7 @@ function ShotTracker(props: TrackerProps) {
       await queue.idle();
       const after = await db.shotEntries.where('date').equals(date).toArray();
       const a = aggregate(after.filter((r) => !r.deletedAt && r.locationId === sel.location.id && r.category === category && (drillMode ? r.drillEntryId === props.drillEntryId : r.drillEntryId === null && r.workoutId === null)));
+      buzz(settings.vibration, HAPTICS.setComplete);
       showToast(`${name} ${a.makes}/${a.attempts} saved`);
       nextSpot(sel.location.id);
     }
@@ -176,9 +214,17 @@ function ShotTracker(props: TrackerProps) {
       await setDrillCompleted(db, drill.id, true);
       const leaves = liveLeaves(await tb.entries.where('workoutId').equals(drill.workoutId).toArray());
       const i = pickAfterIndex(leaves.map((l) => ({ id: l.id, completed: l.completed, shotRows: 0 })), drill.id);
-      if (!props.go) return;
-      if (i < 0) props.go('/', true);
-      else props.go(routeForEntry(leaves[i]), true);
+      if (i < 0) {
+        buzz(settings.vibration, HAPTICS.workoutComplete);
+        setCelebrating(true);
+      } else {
+        buzz(settings.vibration, HAPTICS.setComplete);
+        setDrillBanner(`${drill.name} complete → ${leaves[i]!.name}`);
+        setTimeout(() => {
+          setDrillBanner(null);
+          props.go?.(routeForEntry(leaves[i]), true);
+        }, 1800);
+      }
     } catch (e) { setErr(friendlyMessage(e)); }
   }
   async function untick() {
@@ -189,7 +235,7 @@ function ShotTracker(props: TrackerProps) {
   async function undo() {
     setErr(null);
     const r = await queue.undo().catch((e) => { setErr(friendlyMessage(e)); return null; });
-    if (r) { setSetTaps((n) => Math.max(0, n - 1)); showToast(`Undone: ${r.label}`); }
+    if (r) { buzz(settings.vibration, HAPTICS.undo); setSetTaps((n) => Math.max(0, n - 1)); showToast(`Undone: ${r.label}`); }
   }
   async function changeSetSize(n: number) {
     if (drillMode && props.drillEntryId) await setDrillEntrySetSize(db, props.drillEntryId, n);
@@ -211,17 +257,94 @@ function ShotTracker(props: TrackerProps) {
 
   const selAgg = sel?.agg;
   void qState;
+
+  // Finishing live split readout (APEX: watch right-hand 1-foot misses)
+  const fin2ft = category === 'finishing' ? aggregate(rows.filter((r) => r.takeoff === '2-foot')) : null;
+  const fin1ftR = category === 'finishing' ? aggregate(rows.filter((r) => r.takeoff === '1-foot' && r.hand === 'R')) : null;
+  const ftTrip = Math.floor(total.attempts / 2) + 1;
+  const ftShotInTrip = (total.attempts % 2) + 1;
+
+  if (celebrating && workout) {
+    return (
+      <section className="screen v3-celebration" data-testid="workout-celebration" aria-label="Session complete">
+        <div className="v3-celebration-ring" aria-hidden="true">
+          <Check size={40} strokeWidth={2.8} />
+        </div>
+        <div>
+          <div className="v3-eyebrow ember">Session complete · Saved on device</div>
+          <h1 className="v3-title-lg" style={{ marginTop: 6 }}>{workout.title}</h1>
+          <p className="muted" style={{ fontSize: 13.5, marginTop: 4 }}>{date}</p>
+        </div>
+        <div className="v3-card" style={{ width: '100%' }}>
+          <div className="grid-3">
+            <div>
+              <div className="v3-eyebrow">Made</div>
+              <div className="v3-stat-lg" style={{ marginTop: 4 }}>{total.makes}</div>
+            </div>
+            <div>
+              <div className="v3-eyebrow">Attempts</div>
+              <div className="v3-stat-lg" style={{ marginTop: 4 }}>{total.attempts}</div>
+            </div>
+            <div>
+              <div className="v3-eyebrow">{PCT_LABEL[category]}</div>
+              <div className="v3-stat-lg" style={{ marginTop: 4, color: '#86EFAC' }}>{formatPct(total.pct, 0)}</div>
+            </div>
+          </div>
+        </div>
+        <button type="button" className="btn primary wide v3-lg" onClick={() => props.go?.('/', true)} data-testid="celebration-done">
+          Done · Back to Home
+        </button>
+        {props.onShareWorkout && (
+          <button type="button" className="btn secondary wide" onClick={() => props.onShareWorkout!(workout.id)} data-testid="celebration-share">
+            <Share2 size={18} aria-hidden="true" /> Share session with APEX
+          </button>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section className="screen tracker" aria-labelledby="trk-h">
       <div className="card tracker-card">
-        <div className="overline-row">
-          <span className="overline">Shooting tracker</span>
-          {category !== 'ft' ? (
-            <div className="toggle2" role="radiogroup" aria-label="Open or contested" data-testid="trk-contested">
-              <button type="button" role="radio" aria-checked={!contested} className={!contested ? 'on' : ''} onClick={() => setContested(false)} data-testid="trk-open">Open</button>
-              <button type="button" role="radio" aria-checked={contested} className={contested ? 'on' : ''} onClick={() => setContested(true)} data-testid="trk-contested-on">Contested</button>
-            </div>
-          ) : <span className="chip-static practice">Practice</span>}
+        {drillBanner && (
+          <div className="v3-drill-banner" role="status" data-testid="drill-complete-banner">
+            <span className="row" style={{ gap: 8 }}><Check size={18} aria-hidden="true" /> {drillBanner}</span>
+          </div>
+        )}
+        <div className="overline-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <span className="v3-eyebrow ember">
+            {category === 'finishing' ? 'Finishing · 1 tap per shot' : category === 'ft' ? 'Free throws · 2-shot trips' : 'Shooting tracker'}
+          </span>
+          <div className="row" style={{ gap: 6 }}>
+            {total.attempts === 0 && lastSessionSpots.length > 0 && (
+              <button
+                type="button"
+                className="v3-pill sky"
+                style={{ cursor: 'pointer' }}
+                onClick={applyRepeatLastSpots}
+                data-testid="repeat-last-spots"
+              >
+                <RefreshCw size={12} aria-hidden="true" /> Repeat last
+              </button>
+            )}
+            <button
+              type="button"
+              className={`icon-btn ${courtGlare ? 'on' : ''}`}
+              style={{ minWidth: 44, minHeight: 44 }}
+              aria-label="Toggle Court Mode"
+              aria-pressed={courtGlare}
+              onClick={() => { const next = !courtGlare; setCourtGlare(next); setCourtMode(next); }}
+              data-testid="tracker-court-mode"
+            >
+              <Sun size={16} aria-hidden="true" />
+            </button>
+            {category !== 'ft' && (
+              <div className="toggle2" role="radiogroup" aria-label="Open or contested" data-testid="trk-contested">
+                <button type="button" role="radio" aria-checked={!contested} className={!contested ? 'on' : ''} onClick={() => setContested(false)} data-testid="trk-open">Open</button>
+                <button type="button" role="radio" aria-checked={contested} className={contested ? 'on' : ''} onClick={() => setContested(true)} data-testid="trk-contested-on">Contested</button>
+              </div>
+            )}
+          </div>
         </div>
         <h1 id="trk-h" className="tracker-title" data-testid="tracker-title">{drillMode ? (drill?.name ?? '…') : 'Quick session'}</h1>
         <p className="muted">{drillMode ? `${workout?.title ?? ''} · ${date}` : 'Shots not linked to a workout'}</p>
@@ -234,6 +357,28 @@ function ShotTracker(props: TrackerProps) {
               ))}
             </div>
           </>
+        )}
+        {(category === 'three' || category === 'mid') && (
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }} role="radiogroup" aria-label="Shot style">
+            {([
+              ['catch-shoot', 'Catch & Shoot'],
+              ['off-dribble', 'Off Dribble'],
+              ['off-movement', 'Off Movement'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={shotStyle === id}
+                className={`v3-pill ${shotStyle === id ? 'active' : ''}`}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setShotStyle(id)}
+                data-testid={`shot-style-${id}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         )}
         <div className="row2">
           <label className="field"><span>Shot type</span>
@@ -252,6 +397,12 @@ function ShotTracker(props: TrackerProps) {
         <Court spots={spots} selected={selected} threshold={settings.smallSampleThreshold} thresholds={settings.perfThresholds} onSelect={selectSpot} />
         <p className="muted court-note" data-testid="court-orientation">Shooter’s view · hoop at top · your right = screen right. Grey hatched = under {settings.smallSampleThreshold} shots (a snapshot, not a skill rating). Dashed empty ring = nothing logged.</p>
         <Legend />
+        {category === 'finishing' && (fin2ft?.attempts || fin1ftR?.attempts) ? (
+          <div className="v3-card-quiet row between" style={{ marginTop: 8, fontSize: 12.5 }} data-testid="finishing-live-splits">
+            <span>2-foot: <b style={{ color: '#86EFAC' }}>{fin2ft?.makes ?? 0}/{fin2ft?.attempts ?? 0}</b></span>
+            <span>1-foot R: <b style={{ color: '#FCA5A5' }}>{fin1ftR?.makes ?? 0}/{fin1ftR?.attempts ?? 0}</b></span>
+          </div>
+        ) : null}
       </div>
 
       <div className="card">
@@ -274,21 +425,57 @@ function ShotTracker(props: TrackerProps) {
 
       {err && <div className="banner danger" role="alert" data-testid="tracker-error">{err}{queue.failedCount > 0 && <button type="button" className="ghost" onClick={() => queue.retryFailed()}>Retry</button>}</div>}
 
-      <div className="quickbar" data-testid="quickbar">
+      <div className="quickbar v3-tracker-dock" data-testid="quickbar">
+        {category === 'finishing' && (
+          <div className="v3-sticky-row" data-testid="finishing-sticky-toggles">
+            <div className="v3-sticky-group" role="radiogroup" aria-label="Finishing hand">
+              <button type="button" role="radio" aria-checked={hand === 'R'} className={hand === 'R' ? 'on' : ''} onClick={() => setHand('R')} data-testid="fin-hand-r">R hand</button>
+              <button type="button" role="radio" aria-checked={hand === 'L'} className={hand === 'L' ? 'on' : ''} onClick={() => setHand('L')} data-testid="fin-hand-l">L hand</button>
+            </div>
+            <div className="v3-sticky-group" role="radiogroup" aria-label="Finishing takeoff">
+              <button type="button" role="radio" aria-checked={takeoff === '1-foot'} className={takeoff === '1-foot' ? 'on' : ''} onClick={() => setTakeoff('1-foot')} data-testid="fin-takeoff-1">1-foot</button>
+              <button type="button" role="radio" aria-checked={takeoff === '2-foot'} className={takeoff === '2-foot' ? 'on' : ''} onClick={() => setTakeoff('2-foot')} data-testid="fin-takeoff-2">2-foot</button>
+            </div>
+            <div className="v3-sticky-group" role="radiogroup" aria-label="Defence">
+              <button type="button" role="radio" aria-checked={!contested} className={!contested ? 'on' : ''} onClick={() => setContested(false)} data-testid="fin-open">Open</button>
+              <button type="button" role="radio" aria-checked={contested} className={contested ? 'on' : ''} onClick={() => setContested(true)} data-testid="fin-contested">Cont.</button>
+            </div>
+          </div>
+        )}
+        {category === 'ft' && (
+          <div className="row between" data-testid="ft-trip-bar">
+            <span className="v3-pill v3-mono">Trip {ftTrip} · Shot {ftShotInTrip}/2</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={tired}
+              className={`v3-pill ${tired ? 'amber' : ''}`}
+              style={{ cursor: 'pointer' }}
+              onClick={() => setTired((t) => !t)}
+              data-testid="ft-tired-toggle"
+            >
+              {tired ? 'Tired: ON' : 'Tired: OFF'}
+            </button>
+          </div>
+        )}
         <div className="qb-row1">
-          <MapPin size={20} aria-hidden="true" />
+          <MapPin size={18} aria-hidden="true" />
           <span className="qb-loc" data-testid="qb-location">{sel?.location.name ?? 'Pick a spot'}</span>
-          <span className="muted">Set of {setSize}{setTaps > 0 && setTaps < setSize ? ` · ${setSize - setTaps} to go` : ''}</span>
+          <span className="muted v3-mono" style={{ fontSize: 12 }}>
+            {category === 'finishing'
+              ? `${hand} · ${takeoff} · ${contested ? 'Contested' : 'Open'}`
+              : `${setTaps} / ${setSize} in set`}
+          </span>
           <span className="qb-res num" data-testid="qb-result">{selAgg && selAgg.attempts > 0 ? `${selAgg.makes}/${selAgg.attempts} · ${formatPct(selAgg.pct, 0)}` : 'Not logged'}</span>
         </div>
-        <div className="qb-row2">
-          <button type="button" className="miss" onClick={() => tap('miss')} disabled={!sel} data-testid="miss"><Minus size={24} aria-hidden="true" /> Miss</button>
-          <button type="button" className="make" onClick={() => tap('make')} disabled={!sel} data-testid="make"><Plus size={24} aria-hidden="true" /> Make</button>
+        <div className="v3-tap-pair">
+          <button type="button" className="v3-tap-miss miss" onClick={() => tap('miss')} disabled={!sel} data-testid="miss"><Minus size={22} aria-hidden="true" /> MISS</button>
+          <button type="button" className="v3-tap-make make" onClick={() => tap('make')} disabled={!sel} data-testid="make"><Plus size={22} aria-hidden="true" /> MAKE</button>
         </div>
-        <div className="qb-row3">
-          <button type="button" onClick={undo} disabled={!queue.canUndo} data-testid="undo"><Undo2 size={20} aria-hidden="true" /> Undo</button>
-          <button type="button" className="accent-text" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={20} aria-hidden="true" /> + Set of {setSize}</button>
-          <button type="button" onClick={() => nextSpot()} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={20} aria-hidden="true" /></button>
+        <div className="v3-util-row">
+          <button type="button" className="btn ghost sm" style={{ opacity: queue.canUndo ? 0.85 : 0.4 }} onClick={undo} disabled={!queue.canUndo} data-testid="undo"><Undo2 size={16} aria-hidden="true" /> Undo</button>
+          <button type="button" className="btn secondary sm" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={16} aria-hidden="true" /> + Set of {setSize}</button>
+          <button type="button" className="btn secondary sm" style={{ borderColor: 'rgba(255,255,255,0.22)', color: 'var(--v3-text-primary)' }} onClick={() => nextSpot()} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={16} aria-hidden="true" /></button>
         </div>
         {drillMode && drill && (
           <div className={`qb-row4 ${drill.completed ? 'has-untick' : ''}`}>

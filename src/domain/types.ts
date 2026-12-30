@@ -37,6 +37,11 @@ export interface ShotEntry extends BaseRecord {
   note?: string;
   /** Finishing only, optional: "Contested / contact" (APEX). null/undefined = not recorded. */
   contested?: boolean | null;
+  /** v3 optional finishing / shooting / FT context (inferred undefined for older rows). */
+  hand?: 'R' | 'L' | null;
+  takeoff?: '1-foot' | '2-foot' | null;
+  tired?: boolean | null;
+  shotStyle?: 'catch-shoot' | 'off-dribble' | 'off-movement' | null;
   courtX?: number;
   courtY?: number;
 }

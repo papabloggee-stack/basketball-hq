@@ -8,11 +8,20 @@ export function useSettings(): AppSettings {
   return useLiveQuery(() => getSettings(db), [], DEFAULT_SETTINGS);
 }
 
+/** v3 haptic vibration patterns (SPEC §6), respecting settings.vibration. */
+export const HAPTICS = {
+  make: [18] as number[],
+  miss: [10, 20, 10] as number[],
+  setComplete: [24, 30, 36] as number[],
+  workoutComplete: [30, 40, 30, 40, 60] as number[],
+  undo: [12] as number[],
+} as const;
+
 /** Short haptic pulse on Android; no-op where unsupported or when turned off. */
-export function buzz(enabled: boolean, ms = 12) {
+export function buzz(enabled: boolean, pattern: number | number[] = 12) {
   if (!enabled) return;
   try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(ms);
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
   } catch {
     /* ignore */
   }

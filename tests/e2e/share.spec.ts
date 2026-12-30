@@ -73,7 +73,7 @@ test('Share with APEX: open from Stats and More, pick periods, preview, Copy and
 
   // More entry point
   await go(page, '/more');
-  await page.getByTestId('more-share-apex').click();
+  await page.getByTestId('me-share-apex').click();
   await expect(page.getByTestId('share-sheet')).toBeVisible();
   await expect(page.getByTestId('share-preview')).toContainText('FG% (no FTs): 53.3% (32/60)');
   await page.getByTestId('sheet-close').click();

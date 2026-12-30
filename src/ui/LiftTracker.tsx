@@ -10,9 +10,9 @@ import { shortDate } from '../share/summary';
 import { useDb } from './context';
 import { liveLeaves, routeForEntry } from './homeData';
 import { CategoryIcon } from './categoryIcons';
-import { Check, Plus, Share2, X } from './icons';
+import { Check, Plus, Share2, Timer, X } from './icons';
 import { Toast } from './kit';
-import { buzz, useSettings } from './settingsHooks';
+import { buzz, HAPTICS, useSettings } from './settingsHooks';
 
 interface RowDefaults { reps: number | null; weightKg: number | null }
 
@@ -52,6 +52,18 @@ export function LiftTracker(props: { drillEntryId: string; go?: (route: string, 
   const sets = useMemo(() => liveSetsFor(allMine, props.drillEntryId), [allMine, props.drillEntryId]);
   const [extra, setExtra] = useState(0);
   const [err, setErr] = useState<string | null>(null);
+  const [restSec, setRestSec] = useState<number>(0);
+  const [restRunning, setRestRunning] = useState(false);
+  useEffect(() => {
+    if (!restRunning || restSec <= 0) return;
+    const t = setTimeout(() => {
+      if (restSec <= 1) { setRestSec(0); setRestRunning(false); buzz(settings.vibration, HAPTICS.setComplete); }
+      else setRestSec((x) => x - 1);
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [restRunning, restSec, settings.vibration]);
+  const toggleRest = () => { if (restRunning) setRestRunning(false); else if (restSec > 0) setRestRunning(true); else { setRestSec(90); setRestRunning(true); } };
+  const restLabel = `${String(Math.floor((restSec || 90) / 60)).padStart(2, '0')}:${String((restSec || 90) % 60).padStart(2, '0')}`;
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const nextDrill = useMemo(() => {
     if (!drill) return null;
@@ -101,6 +113,9 @@ export function LiftTracker(props: { drillEntryId: string; go?: (route: string, 
         <div className="overline-row">
           <span className="overline lift-overline"><CategoryIcon category="gym" size={18} /> Gym lift</span>
           {target && <span className="chip" data-testid="lift-target">Target {liftTargetText(target)}</span>}
+          <button type="button" className={`v3-pill ${restRunning ? 'ember' : ''}`} style={{ cursor: 'pointer' }} onClick={toggleRest} data-testid="lift-rest-timer">
+            <Timer size={13} aria-hidden="true" /> <span className="v3-mono">{restLabel}</span>
+          </button>
         </div>
         <h1 id="lift-h" className="tracker-title" data-testid="tracker-title">{drill.name}</h1>
         <p className="muted">{workout?.title ?? ''}{workout ? ` · ${workout.date}` : ''}</p>

@@ -30,7 +30,7 @@ test('app update (new service worker + new build + additive DB migration) preser
     await addSetAndWait(page, { cat: 'three', loc: 'Right corner 3', makes: '4', attempts: '10' });
     await addSetAndWait(page, { cat: 'finishing', loc: 'Paint right side', makes: '6', attempts: '8', contested: 'yes' });
     await go(page, '/more/data');
-    await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v3');
+    await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v4');
     await expect(page.getByTestId('safety-count')).toHaveText('0 safety copies');
 
     // Deploy build B on the same address
@@ -39,12 +39,12 @@ test('app update (new service worker + new build + additive DB migration) preser
     await page.getByTestId('check-update').click();
     await expect(page.getByTestId('update-banner')).toBeVisible({ timeout: 30_000 });
     // prompt strategy: old version keeps running until the user taps Update
-    await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v3');
+    await expect(page.getByTestId('build-info')).toHaveText('Build A · database schema v4');
 
     await page.getByTestId('update-apply').click();
     await expect(page.getByTestId('app-shell')).toBeVisible();
     await go(page, '/more/data');
-    await expect(page.getByTestId('build-info')).toHaveText('Build B · database schema v4', { timeout: 30_000 });
+    await expect(page.getByTestId('build-info')).toHaveText('Build B · database schema v5', { timeout: 30_000 });
     await expect(page.getByTestId('safety-count')).toHaveText('1 safety copy'); // pre-migration snapshot
     await go(page, '/log');
     await expect(page.getByTestId('entry')).toHaveCount(2);
@@ -61,7 +61,7 @@ test('app update (new service worker + new build + additive DB migration) preser
         };
       }),
     );
-    expect(probe).toBe('v4 additive migration ran');
+    expect(probe).toBe('v5 additive migration ran');
   } finally {
     await ctx.close();
     await stop(server);

@@ -16,50 +16,51 @@ test('FSE-9 all 8 phone fixes verified end-to-end with 390px screenshots', async
   const today = iso(new Date());
   await openApp(page, '/train/drills');
 
-  // --- Point 3: Drill types = Shooting, Dribbling, Finishing, Gym lift (no Timed/skill); Ball handling not cut off ---
-  await expect(page.getByTestId('new-drill-kind-shooting')).toBeVisible();
-  await expect(page.getByTestId('new-drill-kind-dribbling')).toBeVisible();
-  await expect(page.getByTestId('new-drill-kind-finishing')).toBeVisible();
-  await expect(page.getByTestId('new-drill-kind-lift')).toBeVisible();
+  // --- Point 3: Browse-first Drills + New sheet (Shooting, Dribbling, Finishing, Gym lift; no Timed/skill) ---
+  await page.getByTestId('drill-new-btn').click();
+  await expect(page.getByTestId('drill-type-shooting')).toBeVisible();
+  await expect(page.getByTestId('drill-type-dribbling')).toBeVisible();
+  await expect(page.getByTestId('drill-type-finishing')).toBeVisible();
+  await expect(page.getByTestId('drill-type-lift')).toBeVisible();
   await expect(page.getByText('Timed / skill')).toHaveCount(0);
 
-  // Add a Dribbling drill and a Finishing drill + an accidental drill to delete
-  await page.getByTestId('new-drill-name').fill('Two-ball pound');
-  await page.getByTestId('new-drill-kind-dribbling').click();
-  await page.getByTestId('new-drill-save').click();
+  await page.getByTestId('drill-create-name').fill('Two-ball pound');
+  await page.getByTestId('drill-type-dribbling').click();
+  await page.getByTestId('drill-create-submit').click();
   await waitSaved(page);
 
-  await page.getByTestId('new-drill-name').fill('Reverse Mikan');
-  await page.getByTestId('new-drill-kind-finishing').click();
-  await page.getByTestId('new-drill-save').click();
+  await page.getByTestId('drill-new-btn').click();
+  await page.getByTestId('drill-create-name').fill('Reverse Mikan');
+  await page.getByTestId('drill-type-finishing').click();
+  await page.getByTestId('drill-create-submit').click();
   await waitSaved(page);
 
-  await page.getByTestId('new-drill-name').fill('Accidental drill');
-  await page.getByTestId('new-drill-kind-shooting').click();
-  await page.getByTestId('new-drill-save').click();
+  await page.getByTestId('drill-new-btn').click();
+  await page.getByTestId('drill-create-name').fill('Accidental drill');
+  await page.getByTestId('drill-type-shooting').click();
+  await page.getByTestId('drill-create-submit').click();
   await waitSaved(page);
 
-  await expect(page.getByTestId('drill-item')).toHaveCount(3);
-  await snap(page, '38-fixes-drills-types');
+  await expect(page.locator('[data-testid^="drill-row-"]')).toHaveCount(3);
 
-  // --- Point 4: Permanent delete with confirmation ---
-  await page.getByTestId('drill-item').filter({ hasText: 'Accidental drill' }).getByTestId('delete-drill').click();
-  await expect(page.getByTestId('confirm-dialog')).toContainText('Delete this drill permanently?');
-  await page.getByTestId('confirm-ok').click();
+  // --- Point 4: Delete drill via ⋯ overflow menu ---
+  await page.locator('[data-testid^="drill-row-"]').filter({ hasText: 'Accidental drill' }).locator('[data-testid^="drill-menu-"]').click();
+  await page.getByTestId('drill-action-delete').click();
   await waitSaved(page);
-  await expect(page.getByTestId('drill-item')).toHaveCount(2);
+  await expect(page.locator('[data-testid^="drill-row-"]')).toHaveCount(2);
 
   // Open Edit drill sheet to check "Ball handling" is not truncated
-  await page.getByTestId('drill-item').filter({ hasText: 'Two-ball pound' }).getByTestId('edit-drill').click();
+  await page.locator('[data-testid^="drill-row-"]').filter({ hasText: 'Two-ball pound' }).locator('[data-testid^="drill-menu-"]').click();
+  await page.getByTestId('drill-action-edit').click();
   await expect(page.getByTestId('node-group-handling')).toContainText('Ball handling');
-  await snap(page, '38-fixes-drill-editor-categories');
   await page.getByTestId('sheet-close').click();
 
   // --- Build 2 workouts and schedule them today using 24-hour time (Point 2) ---
   await go(page, '/train/workouts');
   // Workout 1: Shooting (Form Shooting + Corner 3s)
-  await page.getByTestId('add-workout').click();
-  await page.getByTestId('builder-name').fill('Morning Shooting');
+  await page.getByTestId('new-workout-btn').click();
+  await page.getByTestId('new-workout-name').fill('Morning Shooting');
+  await page.getByTestId('create-workout-submit').click();
   await page.getByTestId('builder-add-drill').click();
   await page.getByTestId('picker-blank').click();
   await page.getByTestId('node-name').fill('Form Shooting');
@@ -87,8 +88,9 @@ test('FSE-9 all 8 phone fixes verified end-to-end with 390px screenshots', async
   await waitSaved(page);
 
   // Workout 2: Gym Lift
-  await page.getByTestId('add-workout').click();
-  await page.getByTestId('builder-name').fill('Lower Body Lift');
+  await page.getByTestId('new-workout-btn').click();
+  await page.getByTestId('new-workout-name').fill('Lower Body Lift');
+  await page.getByTestId('create-workout-submit').click();
   await page.getByTestId('builder-cat-gym').click();
   await page.locator('[data-testid="qa-chip"][data-preset="p-squat"]').click();
   await waitSaved(page);

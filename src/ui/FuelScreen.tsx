@@ -29,6 +29,7 @@ export function FuelScreen() {
   const week = useMemo(() => (data ? fuelWeek(data, date) : undefined), [data, date]);
   return (
     <section className="screen" aria-label="Fuel" data-testid="fuel-screen">
+      <FuelV3Hero date={date} data={data} onShare={() => setShare(true)} />
       <div className="seg" role="tablist" aria-label="Fuel views">
         <button type="button" role="tab" aria-selected={tab === 'day'} className={tab === 'day' ? 'on' : ''} onClick={() => setTab('day')} data-testid="fuel-tab-day">Day</button>
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'on' : ''} onClick={() => setTab('week')} data-testid="fuel-tab-week">Week</button>
@@ -51,6 +52,57 @@ function useFuelData() {
 }
 
 type FuelData = NonNullable<ReturnType<typeof useFuelData>>;
+
+const VEG_QUICK_TEMPLATES = [
+  { label: 'Tvorog + oats + banana', foods: 'Tvorog (5%) + oats + banana + honey', mealType: 'breakfast' as MealType },
+  { label: 'Egg-white omelette (4)', foods: 'Egg-white omelette (4 whites) + wholegrain toast + cheese', mealType: 'pre_workout' as MealType },
+  { label: 'Paneer + dal + rice', foods: 'Paneer + yellow dal + basmati rice', mealType: 'dinner' as MealType },
+  { label: 'Kefir + yogurt + nuts', foods: 'Kefir (300 ml) + Greek yogurt + nuts', mealType: 'post_workout' as MealType },
+  { label: 'Vyazanka sandwich', foods: 'Vyazanka Doktorskaya sandwich + cucumber', mealType: 'snack' as MealType },
+];
+
+function FuelV3Hero(props: { date: string; data: FuelData | undefined; onShare: () => void }) {
+  const db = useDb();
+  const day = props.data ? fuelDay(props.data, props.date) : undefined;
+  const mlTotal = day?.water ? (day.water.unit === 'ml' ? day.water.amount : day.water.amount * 250) : 0;
+  const targetMl = 3000;
+  const pct = Math.min(100, Math.round((mlTotal / targetMl) * 100));
+  const mealCount = day?.meals.length ?? 0;
+
+  async function quickWater(addMl: number) {
+    await setWater(db, props.date, mlTotal + addMl, 'ml');
+  }
+
+  return (
+    <div className="v3-card-hero emerald" data-testid="fuel-v3-hero">
+      <div className="row between" style={{ marginBottom: 10 }}>
+        <span className="v3-eyebrow emerald">Today&apos;s fuel · FUEL</span>
+        <button type="button" className="v3-pill emerald" style={{ cursor: 'pointer', minHeight: 34 }} onClick={props.onShare} data-testid="fuel-hero-share">
+          <Share2 size={13} aria-hidden="true" /> Share with FUEL
+        </button>
+      </div>
+      <div className="row between" style={{ alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+        <div>
+          <div className="row" style={{ alignItems: 'baseline', gap: 6 }}>
+            <span className="v3-stat-hero">{(mlTotal / 1000).toFixed(1)}</span>
+            <span className="muted">/ 3.0 L water</span>
+          </div>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>
+            {mealCount} {mealCount === 1 ? 'meal' : 'meals'} logged · Vegetarian (egg whites, dairy)
+          </div>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className="v3-pill emerald" style={{ cursor: 'pointer', minHeight: 36 }} onClick={() => void quickWater(250)} data-testid="fuel-quick-250">+250 ml</button>
+          <button type="button" className="v3-pill emerald" style={{ cursor: 'pointer', minHeight: 36 }} onClick={() => void quickWater(500)} data-testid="fuel-quick-500">+500 ml</button>
+        </div>
+      </div>
+      <div className="v3-bar-track" style={{ marginTop: 12 }}>
+        <div className="v3-bar-fill" style={{ width: `${pct}%`, background: 'var(--v3-fuel)' }} />
+      </div>
+    </div>
+  );
+}
+
 
 function FuelDayView(props: { date: string; setDate: (d: string) => void; data: FuelData | undefined }) {
   const db = useDb();
@@ -100,6 +152,13 @@ function FuelDayView(props: { date: string; setDate: (d: string) => void; data: 
         </div>
         <label className="field"><span className="label">Time (24h)</span>
           <TimeInput24 value={time} onChange={setTime} ariaLabel="Meal time" className="time-input-24" testId="meal-time" /></label>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 6 }} data-testid="fuel-veg-templates">
+          {VEG_QUICK_TEMPLATES.map((tpl) => (
+            <button key={tpl.label} type="button" className="v3-pill" style={{ cursor: 'pointer', fontSize: 11 }} onClick={() => { setFoods(tpl.foods); setMealType(tpl.mealType); }}>
+              + {tpl.label}
+            </button>
+          ))}
+        </div>
         <label className="field"><span className="label">Foods</span>
           <textarea rows={2} value={foods} onChange={(e) => setFoods(e.target.value)} placeholder="e.g. oats with milk, egg whites, banana" data-testid="meal-foods" /></label>
         <div className="row2">

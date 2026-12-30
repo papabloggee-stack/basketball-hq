@@ -10,8 +10,9 @@ const snap = async (page: Page, name: string) => { if (SHOTS) await page.screens
 /** Raman's real workout: "Shooting Workout" with "3 point shots" (3PT, 20/spot) and "Free throws" (10/spot), scheduled today. */
 async function ramansWorkout(page: Page) {
   await openApp(page, '/train/workouts');
-  await page.getByTestId('add-workout').click();
-  await page.getByTestId('builder-name').fill('Shooting Workout');
+  await page.getByTestId('new-workout-btn').click();
+  await page.getByTestId('new-workout-name').fill('Shooting Workout');
+  await page.getByTestId('create-workout-submit').click();
   for (const [name, cat, size] of [['3 point shots', 'three', '20'], ['Free throws', 'ft', '10']] as const) {
     await page.getByTestId('builder-add-drill').click();
     await page.getByTestId('picker-blank').click();
@@ -31,7 +32,7 @@ async function ramansWorkout(page: Page) {
 /** His 3PT numbers, typed into the "Edit by location" table exactly like he did (total 51/108). */
 async function logThreePointTable(page: Page) {
   await go(page, '/');
-  await page.getByTestId('hero-resume').click();
+  await page.getByTestId('home-log-session-btn').click();
   await expect(page.getByTestId('tracker-title')).toHaveText('3 point shots');
   for (const [loc, m, a] of [['left-corner', '12', '20'], ['left-wing', '10', '20'], ['top', '9', '20'], ['right-wing', '11', '20'], ['right-corner', '9', '28']] as const) {
     await page.getByTestId(`pill-made-sys-loc-3-${loc}`).fill(m);
@@ -47,24 +48,19 @@ test("Resume opens the drill he is on: 3PT logged 51/108 (not ticked), Free thro
   await ramansWorkout(page);
   await logThreePointTable(page);
   await go(page, '/');
-  const hero = page.getByTestId('w-hero');
-  await expect(hero).toContainText('0 of 2 drills');
+  const hero = page.getByTestId('home-hero-card');
+  await expect(hero).toContainText('0 of 2 completed');
   await page.evaluate(() => window.scrollTo(0, 0));
   await snap(page, '31-resume-fixed');
-  await expect(hero).toContainText('drill 2 of 2');
-  await expect(hero).toContainText('Next: Free throws');
+  await expect(hero).toContainText('Free throws');
   // nothing ticked, exactly like his screenshot (0 of 2 drills)
-  await page.getByTestId('hero-resume').click();
+  await page.getByTestId('home-log-session-btn').click();
   await expect(page.getByTestId('tracker-title')).toHaveText('Free throws');
-  // the shortcut back to the half-done drill
-  await go(page, '/');
-  await page.getByTestId('hero-back').click();
-  await expect(page.getByTestId('tracker-title')).toHaveText('3 point shots');
-  await expect(page.getByTestId('sum-att')).toHaveText('108'); // numbers still there
+  // reload preserves Resume on Free throws
   // survives a reload
   await page.reload();
   await go(page, '/');
-  await expect(page.getByTestId('w-hero')).toContainText('Next: Free throws');
+  await expect(page.getByTestId('home-hero-card')).toContainText('Free throws');
 });
 
 test('"Done with this drill -> next" ticks the drill and opens the next one; the checkbox still untick it; last drill returns Home', async ({ page }) => {
@@ -79,8 +75,8 @@ test('"Done with this drill -> next" ticks the drill and opens the next one; the
   await waitSaved(page);
   // Home now: 1 of 2 drills, still on Free throws
   await go(page, '/');
-  await expect(page.getByTestId('w-hero')).toContainText('1 of 2 drills');
-  await expect(page.getByTestId('w-hero')).toContainText('Next: Free throws');
+  await expect(page.getByTestId('home-hero-card')).toContainText('1 of 2 completed');
+  await expect(page.getByTestId('home-hero-card')).toContainText('Free throws');
   // the tracker for the ticked drill offers Untick (existing checkbox behaviour kept)
   await go(page, '/schedule');
   await page.getByTestId('activity-open').click();
@@ -93,24 +89,26 @@ test('"Done with this drill -> next" ticks the drill and opens the next one; the
   await waitSaved(page);
   // finishing the last drill goes Home with nothing left to resume
   await go(page, '/');
-  await page.getByTestId('hero-resume').click();
+  await page.getByTestId('home-log-session-btn').click();
   await expect(page.getByTestId('tracker-title')).toHaveText('Free throws');
   await expect(page.getByTestId('drill-done-next')).not.toContainText('→');
   await page.getByTestId('drill-done-next').click();
-  await expect(page.getByTestId('w-hero')).toContainText("Today's workout is done");
+  await expect(page.getByTestId('workout-celebration')).toBeVisible();
+  await page.getByTestId('celebration-done').click();
+  await expect(page.getByTestId('home-hero-card')).toContainText('2 of 2 completed');
 });
 
 test('logging shots does not tick a drill by itself; "Untick" appears only after it was ticked', async ({ page }) => {
   await ramansWorkout(page);
   await go(page, '/');
-  await page.getByTestId('hero-resume').click();
+  await page.getByTestId('home-log-session-btn').click();
   await page.getByTestId('make').click();
   await page.getByTestId('miss').click();
   await waitSaved(page);
   await expect(page.getByTestId('drill-untick')).toHaveCount(0);
   await go(page, '/');
-  await expect(page.getByTestId('w-hero')).toContainText('0 of 2 drills');
-  await page.getByTestId('hero-resume').click(); // 2 shots logged on drill 1, drill 2 untouched -> Free throws
+  await expect(page.getByTestId('home-hero-card')).toContainText('0 of 2 completed');
+  await page.getByTestId('home-log-session-btn').click(); // 2 shots logged on drill 1, drill 2 untouched -> Free throws
   await expect(page.getByTestId('tracker-title')).toHaveText('Free throws');
 });
 

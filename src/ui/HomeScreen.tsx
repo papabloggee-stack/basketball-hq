@@ -1,266 +1,504 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { ReactNode } from 'react';
-import { addDays, todayLocal, weekStartOf } from '../domain/dates';
-import { aggregate, compareTrend, formatPct, summarize, type Agg } from '../domain/stats';
-import { normalizeWidgets, type HomeWidgetId, type ShotCategory, type ShotEntry } from '../domain/types';
-import { inferWorkoutCategory, minutesToHhmm, type Activity, type DrillEntry, type Workout, type WorkoutCategory } from '../domain/workouts';
-import { CategoryTile } from './categoryIcons';
-import { spotState } from '../domain/court';
-import { updateSettings } from '../db/repo/settings';
-import { setActivityStatus, workoutTables } from '../db/repo/workouts';
+import { useState } from 'react';
+import { todayLocal } from '../domain/dates';
+import { shortDate } from '../share/summary';
+import {
+  APEX_TOV20_GOAL,
+  gameMetricValue,
+  splitRecentGames,
+  type GameTrendMetric,
+} from '../domain/games';
+import { fmtDuration } from '../domain/recovery';
+import { minutesToHhmm } from '../domain/workouts';
+import type { Meal, SleepLog, WaterLog } from '../domain/wellbeing';
+import { saveFocusGoals, v3Tables } from '../db/repo/v3';
+import { wellbeingTables } from '../db/repo/wellbeing';
 import { useDb } from './context';
-import { Apple, CalendarDays, Check, ChevronRight, Flag, Moon, Play, Target, TriangleAlert } from './icons';
-import { pickHero, resumeRoute, routeForEntry, useNextActivity, useTodayWorkouts } from './homeData';
-import { useSettings } from './settingsHooks';
-import { Glyph } from './perf';
+import { resumeRoute, useNextActivity, useTodayActivities } from './homeData';
+import { Check, ChevronRight, Pencil, Play, Target } from './icons';
+import { Sheet } from './kit';
 
-/** Home dashboard (DESIGN-SPEC §9.1). Only real data; widgets without Phase-1 data show an empty state. */
-export function HomeScreen(props: { go: (r: string) => void; openLog: () => void }) {
-  const settings = useSettings();
-  const widgets = normalizeWidgets(settings.homeWidgets).filter((w) => w.visible);
-  const days = settings.lastBackupAt ? Math.floor((Date.now() - Date.parse(settings.lastBackupAt)) / 86400000) : null;
-  const needBackup = days === null || days >= settings.backupReminderDays;
-  const render: Record<HomeWidgetId, () => ReactNode> = {
-    hero: () => <Hero go={props.go} />,
-    today: () => <TodayWidget go={props.go} />,
-    week: () => <WeekWidget go={props.go} />,
-    objectives: () => <Soon id="objectives" title="Today's objectives" body="Write 1–3 focus points for the day. Arrives with the day-plan update (Phase 2)." />,
-    recent: () => <RecentWidget go={props.go} />,
-    trend: () => <TrendWidget />,
-    upcoming: () => <Soon id="upcoming" title="Coming up" body="Games and camps you schedule will show here (game tracking is Phase 2)." icon={<Flag size={26} aria-hidden="true" />} />,
-    priorities: () => <Soon id="priorities" title="Development priorities" body="Your top goals and progress. Goals arrive in Phase 2." icon={<Target size={26} aria-hidden="true" />} />,
-    recovery: () => <RecoveryHomeWidget go={props.go} />,
-  };
+const GAME_RE = /\b(game|match|scrimmage|vs\b)/i;
+
+function todayEyebrow(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y!, (m! - 1), d!);
+  const wd = dt.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase();
+  const mon = dt.toLocaleDateString('en-GB', { month: 'short' }).toUpperCase();
+  return `${wd} · ${d} ${mon}`;
+}
+
+export function HomeScreen(props: { go: (route: string) => void; openLog?: () => void }) {
+  const db = useDb();
+  const today = todayLocal();
+  const todayItems = useTodayActivities(today);
+  const nextUp = useNextActivity();
+  const [trendMetric, setTrendMetric] = useState<GameTrendMetric>('tov20');
+  const [editFocusOpen, setEditFocusOpen] = useState(false);
+
+  const focusGoals = useLiveQuery(async () => {
+    const rows = await v3Tables(db).focusGoals.orderBy('sortOrder').toArray();
+    return rows.filter((r) => !r.deletedAt);
+  }, [db]);
+
+  const games = useLiveQuery(async () => {
+    const rows = await v3Tables(db).gameLogs.toArray();
+    return rows.filter((r) => !r.deletedAt);
+  }, [db]);
+
+  const wellness = useLiveQuery(async () => {
+    const tb = wellbeingTables(db);
+    const [sleeps, meals, waters] = await Promise.all([
+      tb.sleepLogs.where('date').equals(today).toArray(),
+      tb.meals.where('date').equals(today).toArray(),
+      tb.waterLogs.where('date').equals(today).toArray(),
+    ]);
+    const sleep = (sleeps as SleepLog[]).find((s) => !s.deletedAt) ?? null;
+    const todayMeals = (meals as Meal[]).filter((m) => !m.deletedAt);
+    const water = (waters as WaterLog[]).find((w) => !w.deletedAt) ?? null;
+    return { sleep, mealCount: todayMeals.length, water };
+  }, [db, today]);
+
+  // Game day detection (FORGE review note #3: Pre-game promoted on game days ONLY, hidden otherwise)
+  const scheduledGameToday = (todayItems ?? []).find(
+    (item) => item.activity.typeId === 'sys-act-game' || GAME_RE.test(item.activity.title),
+  );
+
+  // Main session for Today's Plan Hero
+  const workoutItems = (todayItems ?? []).filter((item) => item.workout !== null);
+  const activeWorkoutItem = workoutItems.find((item) => item.workout && item.workout.doneTop < item.workout.topLevel.length) ?? workoutItems[0] ?? null;
+  const secondaryToday = (todayItems ?? []).find((item) => item.activity.id !== activeWorkoutItem?.activity.id);
+
+  // Rotating Trend Card (Last 5 games vs prev 5)
+  const { lastN, prevN, lastAgg, prevAgg } = splitRecentGames(games ?? [], 5);
+
+  const waterText = wellness?.water
+    ? wellness.water.unit === 'ml'
+      ? `${(wellness.water.amount / 1000).toFixed(1)}L`
+      : `${wellness.water.amount} gl`
+    : null;
+
   return (
-    <section className="screen home" aria-label="Home" data-testid="home">
-      {needBackup && (
-        <div className="card warn-card" data-testid="backup-reminder">
-          <TriangleAlert size={20} aria-hidden="true" />
-          <div><b>{days === null ? 'No backup yet' : `Last backup ${days} days ago`}</b><p className="meta">Your data lives only on this phone. Save a backup file.</p></div>
-          <button type="button" className="btn secondary sm" onClick={() => props.go('/more/data')}>Back up now</button>
+    <section className="screen" aria-label="Home" style={{ gap: 14 }}>
+      {/* 1. Compact Header */}
+      <div className="v3-home-head">
+        <div>
+          <div className="v3-eyebrow">{todayEyebrow(today)}</div>
+          <h1 className="v3-title-lg" style={{ marginTop: 2 }}>Ready, Raman</h1>
         </div>
+        {scheduledGameToday && (
+          <button
+            type="button"
+            className="v3-pill sky"
+            style={{ minHeight: 38, padding: '0 12px', cursor: 'pointer' }}
+            onClick={() => props.go('/stats/games/pregame')}
+            data-testid="home-pregame-pill"
+          >
+            <Target size={15} aria-hidden="true" /> Pre-game
+          </button>
+        )}
+      </div>
+
+      {/* 2. Today's Focus (1-2 Editable Coaching Priorities) */}
+      <div className="v3-card-quiet" data-testid="home-focus-card">
+        <div className="row between" style={{ marginBottom: 8 }}>
+          <span className="v3-eyebrow">Today&apos;s focus · APEX</span>
+          <button
+            type="button"
+            className="btn ghost sm"
+            style={{ minHeight: 44, padding: '0 10px', fontSize: 12.5 }}
+            onClick={() => setEditFocusOpen(true)}
+            data-testid="edit-focus-btn"
+          >
+            <Pencil size={13} aria-hidden="true" /> Edit
+          </button>
+        </div>
+        {focusGoals && focusGoals.length > 0 ? (
+          <div className="col" style={{ gap: 7 }}>
+            {focusGoals.slice(0, 2).map((g, i) => (
+              <div key={g.id} className="v3-focus-item">
+                <span className={`v3-focus-num ${i === 1 ? 'two' : ''}`}>{i + 1}</span>
+                <span>{g.text}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="row between"
+            style={{ width: '100%', background: 'transparent', border: 'none', color: 'var(--v3-text-secondary)', padding: '8px 0', minHeight: 44, textAlign: 'left', fontSize: 13.5, cursor: 'pointer' }}
+            onClick={() => setEditFocusOpen(true)}
+          >
+            <span>Set 1–2 coaching priorities for today</span>
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* 3. Today's Plan Hero Card */}
+      <div className="v3-card-hero" data-testid="home-hero-card">
+        {activeWorkoutItem && activeWorkoutItem.workout ? (
+          <div className="col" style={{ gap: 12 }}>
+            <div className="row between">
+              <span className="v3-eyebrow ember">
+                Today&apos;s main session{activeWorkoutItem.activity.plannedStartMin != null ? ` · ${minutesToHhmm(activeWorkoutItem.activity.plannedStartMin)}` : ''}
+              </span>
+              {activeWorkoutItem.activity.plannedDurationMin != null && (
+                <span className="v3-pill v3-mono">~{activeWorkoutItem.activity.plannedDurationMin} min</span>
+              )}
+            </div>
+            <div>
+              <h2 className="v3-title-lg">{activeWorkoutItem.activity.title}</h2>
+              <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
+                {activeWorkoutItem.workout.topLevel.length} planned drills · {activeWorkoutItem.workout.doneTop} of {activeWorkoutItem.workout.topLevel.length} completed
+              </div>
+            </div>
+            {activeWorkoutItem.workout.topLevel.length > 0 && (
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                {activeWorkoutItem.workout.topLevel.slice(0, 5).map((d) => (
+                  <span key={d.id} className={`v3-pill ${d.completed ? 'green' : ''}`}>
+                    {d.completed && <Check size={12} aria-hidden="true" />}
+                    {d.name}
+                  </span>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn primary v3-lg wide"
+              onClick={() => props.go(resumeRoute(activeWorkoutItem.workout!))}
+              data-testid="home-log-session-btn"
+            >
+              <Play size={18} aria-hidden="true" /> {activeWorkoutItem.workout.doneTop > 0 && activeWorkoutItem.workout.doneTop < activeWorkoutItem.workout.topLevel.length ? 'Resume session' : 'Log session'}
+            </button>
+            {scheduledGameToday && (
+              <button
+                type="button"
+                className="btn secondary wide"
+                onClick={() => props.go('/stats/games/pregame')}
+                data-testid="home-hero-pregame-btn"
+              >
+                <Target size={16} aria-hidden="true" /> Open pre-game checklist ({scheduledGameToday.activity.title})
+              </button>
+            )}
+            <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)', paddingTop: 2 }}>
+              <span>
+                {secondaryToday
+                  ? `Next today: ${secondaryToday.activity.title}${secondaryToday.activity.plannedStartMin != null ? ` · ${minutesToHhmm(secondaryToday.activity.plannedStartMin)}` : ''}`
+                  : nextUp && nextUp.date !== today
+                    ? `Next: ${nextUp.title} · ${shortDate(nextUp.date)}`
+                    : 'All planned items visible in Train'}
+              </span>
+              <button
+                type="button"
+                style={{ background: 'transparent', border: 'none', color: 'var(--v3-text-secondary)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', minHeight: 44, padding: '0 6px' }}
+                onClick={() => props.go('/train/schedule')}
+              >
+                Schedule →
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="col" style={{ gap: 12 }}>
+            <span className="v3-eyebrow ember">Today&apos;s plan</span>
+            <div>
+              <h2 className="v3-title-lg">
+                {scheduledGameToday ? scheduledGameToday.activity.title : 'No workout scheduled yet'}
+              </h2>
+              <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
+                {scheduledGameToday
+                  ? 'Game day — review your 3 goals and RESET warm-up before tip-off.'
+                  : 'Start a quick shot set or schedule a workout in Train.'}
+              </div>
+            </div>
+            {scheduledGameToday ? (
+              <button
+                type="button"
+                className="btn primary v3-lg wide"
+                onClick={() => props.go('/stats/games/pregame')}
+                data-testid="home-hero-pregame-btn"
+              >
+                <Target size={18} aria-hidden="true" /> Open pre-game checklist
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn primary v3-lg wide"
+                onClick={() => props.go('/track')}
+                data-testid="home-log-session-btn"
+              >
+                <Play size={18} aria-hidden="true" /> Log session
+              </button>
+            )}
+            <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
+              <span>{nextUp ? `Next: ${nextUp.title} · ${shortDate(nextUp.date)}` : 'Rest days count too'}</span>
+              <button
+                type="button"
+                style={{ background: 'transparent', border: 'none', color: 'var(--v3-text-secondary)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', minHeight: 44, padding: '0 6px' }}
+                onClick={() => props.go('/train/schedule')}
+              >
+                Schedule →
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 4. One Rotating Trend Card (Last 5 Games vs Prev 5 Games) */}
+      <HomeTrendCard
+        metric={trendMetric}
+        setMetric={setTrendMetric}
+        lastN={lastN}
+        prevN={prevN}
+        lastAgg={lastAgg}
+        prevAgg={prevAgg}
+        onOpenGames={() => props.go('/stats/games')}
+        onLogGame={() => props.go('/stats/games/log')}
+      />
+
+      {/* 5. Quiet Wellness Strip (Recovery + Fuel) */}
+      <div className="v3-wellness-strip">
+        <button type="button" className="v3-wellness-pill" onClick={() => props.go('/me/recovery')} data-testid="home-recovery-pill">
+          <div className="row" style={{ gap: 9 }}>
+            <span className="v3-dot indigo" aria-hidden="true" />
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 14 }} className="v3-mono">
+                {wellness?.sleep ? fmtDuration(wellness.sleep.durationMin) : 'Log sleep'}
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--v3-text-tertiary)' }}>Sleep · RESET</div>
+            </div>
+          </div>
+          <ChevronRight size={16} color="var(--v3-text-tertiary)" aria-hidden="true" />
+        </button>
+
+        <button type="button" className="v3-wellness-pill" onClick={() => props.go('/me/fuel')} data-testid="home-fuel-pill">
+          <div className="row" style={{ gap: 9 }}>
+            <span className="v3-dot emerald" aria-hidden="true" />
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 14 }} className="v3-mono">
+                {wellness && (wellness.mealCount > 0 || waterText)
+                  ? `${wellness.mealCount} ${wellness.mealCount === 1 ? 'meal' : 'meals'}${waterText ? ` · ${waterText}` : ''}`
+                  : 'Log fuel'}
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--v3-text-tertiary)' }}>Fuel · FUEL</div>
+            </div>
+          </div>
+          <ChevronRight size={16} color="var(--v3-text-tertiary)" aria-hidden="true" />
+        </button>
+      </div>
+
+      {editFocusOpen && (
+        <FocusEditSheet
+          initial={(focusGoals ?? []).map((g) => g.text)}
+          onClose={() => setEditFocusOpen(false)}
+          onSave={async (texts) => {
+            await saveFocusGoals(db, texts);
+            setEditFocusOpen(false);
+          }}
+        />
       )}
-      {widgets.map((w) => <div key={w.id} data-widget={w.id}>{render[w.id]()}</div>)}
-      {widgets.length === 0 && <div className="empty-card"><h3>All widgets hidden</h3><p>Turn some back on in More → Settings → Dashboard widgets.</p></div>}
-      <button type="button" className="btn ghost wide" onClick={() => props.go('/more/settings')} data-testid="edit-widgets">Edit widgets</button>
     </section>
   );
 }
 
-function Card(props: { title: string; right?: ReactNode; children: ReactNode; testId?: string; className?: string }) {
-  return (
-    <div className={`card ${props.className ?? ''}`} data-testid={props.testId}>
-      <div className="card-head"><span className="overline">{props.title}</span>{props.right}</div>
-      {props.children}
-    </div>
-  );
-}
-
-function Soon(props: { id: string; title: string; body: string; icon?: ReactNode }) {
-  return (
-    <Card title={props.title} testId={`w-${props.id}`}>
-      <div className="soon-row">{props.icon && <span className="icon-tile">{props.icon}</span>}<p className="meta">{props.body}</p></div>
-    </Card>
-  );
-}
-
-function Hero(props: { go: (r: string) => void }) {
-  const today = useTodayWorkouts();
-  const next = useNextActivity();
-  if (!today) return <div className="card hero skeleton" />;
-  const hero = pickHero(today);
-  if (hero) {
-    const { activity: a } = hero;
-    const pctDone = hero.topLevel.length ? hero.doneTop / hero.topLevel.length : 0;
+function HomeTrendCard(props: {
+  metric: GameTrendMetric;
+  setMetric: (m: GameTrendMetric) => void;
+  lastN: ReturnType<typeof splitRecentGames>['lastN'];
+  prevN: ReturnType<typeof splitRecentGames>['prevN'];
+  lastAgg: ReturnType<typeof splitRecentGames>['lastAgg'];
+  prevAgg: ReturnType<typeof splitRecentGames>['prevAgg'];
+  onOpenGames: () => void;
+  onLogGame: () => void;
+}) {
+  const { metric, setMetric, lastN, prevN, lastAgg, prevAgg } = props;
+  if (lastN.length === 0) {
     return (
-      <div className="card hero" data-testid="w-hero">
-        <div className="card-head">
-          <span className="overline accent">{hero.started ? `In progress · drill ${hero.next!.index} of ${hero.topLevel.length}` : 'Today'}</span>
-          {(a.plannedStartMin !== null || a.plannedDurationMin) && <span className="chip">{[a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : null, a.plannedDurationMin ? `${a.plannedDurationMin} min` : null].filter(Boolean).join(' · ')}</span>}
+      <div className="v3-card" data-testid="home-trend-card">
+        <div className="row between" style={{ marginBottom: 8 }}>
+          <span className="v3-eyebrow">Game trend · Per 20 min</span>
+          <button type="button" className="v3-pill sky" style={{ cursor: 'pointer' }} onClick={props.onLogGame}>
+            + Log game
+          </button>
         </div>
-        <div className="hero-head"><CategoryTile category={hero.category} testId="hero-cat" /><h2 className="hero-title">{hero.workout.title}</h2></div>
-        <p className="meta">Next: {hero.next!.entry.parentId ? `${hero.entries.find((e) => e.id === hero.next!.entry.parentId)?.name} → ` : ''}{hero.next!.entry.name}</p>
-        <div className="progress-row"><div className="progress"><i style={{ width: `${pctDone * 100}%` }} /></div><span className="meta">{hero.doneTop} of {hero.topLevel.length} drills</span></div>
-        <button type="button" className="btn primary xl" onClick={() => props.go(resumeRoute(hero))} data-testid="hero-resume"><Play size={24} aria-hidden="true" /> {hero.started ? 'Resume logging' : 'Start workout'}</button>
-        {hero.back && <button type="button" className="btn ghost wide" onClick={() => props.go(routeForEntry(hero.back!.entry))} data-testid="hero-back">Back to {hero.back.entry.name}</button>}
+        <div className="muted" style={{ fontSize: 13.5 }}>
+          Log games to track TOV/20, AST:TO, FT%, and TS% across your last 5 games.
+        </div>
       </div>
     );
   }
-  const doneToday = today.length > 0;
-  return (
-    <div className="card hero" data-testid="w-hero">
-      <span className="overline accent">{doneToday ? 'Today' : 'Next up'}</span>
-      {doneToday ? <h2 className="hero-title">Today's workout is done <Check size={28} aria-hidden="true" /></h2>
-        : next ? <><h2 className="hero-title">{next.title}</h2><p className="meta">{next.date === todayLocal() ? 'Today' : next.date}{next.plannedStartMin !== null ? ` · ${minutesToHhmm(next.plannedStartMin)}` : ''}</p></>
-          : <><h2 className="hero-title">Nothing planned today</h2><p className="meta">Plan your day or log a quick shot set.</p></>}
-      <div className="btn-row">
-        <button type="button" className="btn secondary" onClick={() => props.go('/schedule')} data-testid="hero-plan"><CalendarDays size={20} aria-hidden="true" /> Plan today</button>
-        <button type="button" className="btn primary" onClick={() => props.go('/track')} data-testid="hero-quick"><Target size={20} aria-hidden="true" /> Quick shot set</button>
-      </div>
-    </div>
-  );
-}
 
-function TodayWidget(props: { go: (r: string) => void }) {
-  const db = useDb();
-  const today = todayLocal();
-  const acts = useLiveQuery(() => workoutTables(db).activities.where('date').equals(today).filter((a) => !a.deletedAt).toArray(), [today], [] as Activity[]);
-  const cats = useLiveQuery(async () => {
-    const m = new Map<string, WorkoutCategory>();
-    for (const a of acts) {
-      if (!a.workoutId) continue;
-      const w = (await workoutTables(db).workouts.get(a.workoutId)) as Workout | undefined;
-      const es = ((await workoutTables(db).entries.where('workoutId').equals(a.workoutId).toArray()) as DrillEntry[]).filter((e) => !e.deletedAt);
-      m.set(a.id, inferWorkoutCategory(w?.category, es));
+  let headline = '—';
+  let unit = '';
+  let deltaText: string | null = null;
+  let deltaGood = true;
+  let goalLabel = '';
+  let goalVal: number | null = null;
+
+  if (metric === 'tov20') {
+    headline = lastAgg.tovPer20 != null ? lastAgg.tovPer20.toFixed(1) : '—';
+    unit = 'TOV / 20 min';
+    goalLabel = `Goal ≤ ${APEX_TOV20_GOAL.toFixed(1)}`;
+    goalVal = APEX_TOV20_GOAL;
+    if (lastAgg.tovPer20 != null && prevN.length > 0 && prevAgg.tovPer20 != null) {
+      const d = lastAgg.tovPer20 - prevAgg.tovPer20;
+      deltaGood = d <= 0;
+      deltaText = `${d <= 0 ? '↓' : '↑'} ${Math.abs(d).toFixed(1)} vs prev ${prevN.length}`;
     }
-    return m;
-  }, [acts], new Map<string, WorkoutCategory>());
-  const list = [...acts].sort((a, b) => (a.plannedStartMin ?? 9999) - (b.plannedStartMin ?? 9999));
-  const done = list.filter((a) => a.status === 'completed').length;
+  } else if (metric === 'astTo') {
+    headline = lastAgg.astTo.display;
+    unit = 'AST : TO';
+    goalLabel = 'Goal ≥ 2.0';
+    goalVal = 2.0;
+    if (lastAgg.astTo.value != null && Number.isFinite(lastAgg.astTo.value) && prevN.length > 0 && prevAgg.astTo.value != null && Number.isFinite(prevAgg.astTo.value)) {
+      const d = lastAgg.astTo.value - prevAgg.astTo.value;
+      deltaGood = d >= 0;
+      deltaText = `${d >= 0 ? '↑' : '↓'} ${Math.abs(d).toFixed(1)} vs prev ${prevN.length}`;
+    }
+  } else if (metric === 'ftPct') {
+    headline = lastAgg.ftPct != null ? `${Math.round(lastAgg.ftPct)}%` : '—';
+    unit = lastAgg.ftaPer20 != null ? `FT% · ${lastAgg.ftaPer20.toFixed(1)} FTA/20` : 'FT%';
+    goalLabel = 'Goal ≥ 75%';
+    goalVal = 75;
+    if (lastAgg.ftPct != null && prevN.length > 0 && prevAgg.ftPct != null) {
+      const d = lastAgg.ftPct - prevAgg.ftPct;
+      deltaGood = d >= 0;
+      deltaText = `${d >= 0 ? '↑' : '↓'} ${Math.abs(Math.round(d))}% vs prev ${prevN.length}`;
+    }
+  } else {
+    headline = lastAgg.tsPct != null ? `${lastAgg.tsPct.toFixed(1)}%` : '—';
+    unit = 'True shooting';
+    goalLabel = 'Goal ≥ 52%';
+    goalVal = 52;
+    if (lastAgg.tsPct != null && prevN.length > 0 && prevAgg.tsPct != null) {
+      const d = lastAgg.tsPct - prevAgg.tsPct;
+      deltaGood = d >= 0;
+      deltaText = `${d >= 0 ? '↑' : '↓'} ${Math.abs(d).toFixed(1)}% vs prev ${prevN.length}`;
+    }
+  }
+
+  const pts = lastN.map((g) => gameMetricValue(g, metric)).filter((v): v is number => v !== null && Number.isFinite(v));
+
   return (
-    <Card title="Today" right={list.length ? <span className="meta">{done} of {list.length} done</span> : undefined} testId="w-today">
-      {list.length === 0 ? <p className="meta">Nothing on today's schedule. <button type="button" className="btn ghost sm inline" onClick={() => props.go('/schedule')}>Open schedule</button></p> : (
-        <ul className="timeline">
-          {list.map((a) => (
-            <li key={a.id} className={a.status}>
-              <button type="button" className={`cbox ${a.status === 'completed' ? 'done' : ''}`} role="checkbox" aria-checked={a.status === 'completed'} aria-label={`Mark ${a.title} done`}
-                onClick={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')}><i>{a.status === 'completed' && <Check size={18} aria-hidden="true" />}</i></button>
-              <span className="tl-time num">{a.plannedStartMin !== null ? minutesToHhmm(a.plannedStartMin) : '—'}</span>
-              {cats.get(a.id) && <CategoryTile category={cats.get(a.id)!} size="xs" testId="today-act-cat" />}
-              <span className="tl-title">{a.title}{a.status === 'skipped' && <small> · skipped</small>}</span>
-            </li>
+    <div className="v3-card" data-testid="home-trend-card">
+      <div className="row between" style={{ gap: 8, marginBottom: 10 }}>
+        <span className="v3-eyebrow">Game trend · Last {lastN.length}</span>
+        <div className="row" style={{ gap: 4 }}>
+          {([
+            ['tov20', 'TOV/20'],
+            ['astTo', 'AST:TO'],
+            ['ftPct', 'FT%'],
+            ['tsPct', 'TS%'],
+          ] as [GameTrendMetric, string][]).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              className={`v3-pill ${metric === m ? 'active' : ''}`}
+              style={{ cursor: 'pointer', padding: '3px 8px', fontSize: 11 }}
+              onClick={() => setMetric(m)}
+            >
+              {label}
+            </button>
           ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
+        </div>
+      </div>
 
-const TILE: { c: ShotCategory; label: string }[] = [{ c: 'three', label: '3PT' }, { c: 'mid', label: 'Mid' }, { c: 'finishing', label: 'Rim' }, { c: 'ft', label: 'FT' }];
-
-export function PctTile(props: { label: string; agg: Agg; category: ShotCategory; testId?: string }) {
-  const s = useSettings();
-  const st = spotState(props.category, props.agg, { smallSample: s.smallSampleThreshold, thresholds: s.perfThresholds });
-  return (
-    <div className={`tile st-${st}`} data-testid={props.testId} data-state={st}>
-      <span className="tile-label">{props.label}</span>
-      <b className="tile-value num">{st !== 'none' && st !== 'small' && <Glyph band={st} />}{formatPct(props.agg.pct, 0)}</b>
-      <span className="tile-sub num">{props.agg.attempts ? `${props.agg.makes}/${props.agg.attempts}` : 'No data'}{st === 'small' ? ' · small' : ''}</span>
+      <div className="row between" style={{ alignItems: 'flex-end', gap: 12 }} onClick={props.onOpenGames}>
+        <div>
+          <div className="row" style={{ alignItems: 'baseline', gap: 8 }}>
+            <span className="v3-stat-lg">{headline}</span>
+            <span className="muted" style={{ fontSize: 12.5 }}>{unit}</span>
+          </div>
+          <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+            {deltaText && <span className={`v3-pill ${deltaGood ? 'green' : 'red'}`}>{deltaText}</span>}
+            {goalLabel && <span style={{ fontSize: 12, color: 'var(--v3-text-tertiary)' }}>{goalLabel}</span>}
+          </div>
+        </div>
+        {pts.length >= 2 && <MiniSparkline values={pts} goal={goalVal} />}
+      </div>
     </div>
   );
 }
 
-function WeekWidget(props: { go: (r: string) => void }) {
-  const db = useDb();
-  const s = useSettings();
-  const ws = weekStartOf(todayLocal());
-  const rows = useLiveQuery(() => db.shotEntries.where('date').between(addDays(ws, -7), addDays(ws, 6), true, true).toArray(), [ws], [] as ShotEntry[]);
-  const cur = summarize(rows, 'practice', ws, addDays(ws, 6));
-  const prev = summarize(rows, 'practice', addDays(ws, -7), addDays(ws, -1));
-  const tr = compareTrend(cur.fg, prev.fg, s.trendMinAttempts);
-  const small = cur.fg.attempts > 0 && cur.fg.attempts < s.smallSampleThreshold;
-  return (
-    <Card title="This week · field goals" testId="w-week"
-      right={tr.kind === 'insufficient' ? <span className="chip dashed">No trend yet</span> : <span className={`chip trend-${tr.kind}`}>{tr.kind === 'up' ? '▲' : tr.kind === 'down' ? '▼' : '='} {tr.deltaPts > 0 ? '+' : ''}{tr.deltaPts.toFixed(1)} vs last wk</span>}>
-      <button type="button" className="hero-stat" onClick={() => props.go('/stats')} aria-label="Open shooting stats">
-        <b className={`display-xl num ${cur.fg.pct === null ? 'nodata' : ''}`} data-testid="week-fg">{cur.fg.pct === null ? '—' : (cur.fg.pct * 100).toFixed(1)}{cur.fg.pct !== null && <small>%</small>}</b>
-        <span className="meta">{cur.fg.attempts ? `FG ${cur.fg.makes} / ${cur.fg.attempts}` : 'No shots logged this week'} · free throws not included{small ? ' · small sample' : ''}</span>
-      </button>
-      <div className="tiles four">
-        {TILE.map((t) => <PctTile key={t.c} label={t.label} agg={cur[t.c]} category={t.c} testId={`week-${t.c}`} />)}
-      </div>
-    </Card>
-  );
-}
+function MiniSparkline({ values, goal }: { values: number[]; goal: number | null }) {
+  const w = 112;
+  const h = 46;
+  const pad = 6;
+  const all = goal != null ? [...values, goal] : values;
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const span = Math.max(max - min, 0.5);
+  const xAt = (i: number) => pad + (i / Math.max(values.length - 1, 1)) * (w - pad * 2);
+  const yAt = (v: number) => h - pad - ((v - min) / span) * (h - pad * 2);
+  const poly = values.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+  const area = `${xAt(0).toFixed(1)},${h} ${poly} ${xAt(values.length - 1).toFixed(1)},${h}`;
+  const lastX = xAt(values.length - 1);
+  const lastY = yAt(values[values.length - 1]!);
 
-function RecentWidget(props: { go: (r: string) => void }) {
-  const db = useDb();
-  const tb = workoutTables(db);
-  const today = todayLocal();
-  const data = useLiveQuery(async () => {
-    const ws = (await tb.workouts.where('date').belowOrEqual(today).toArray()).filter((w) => !w.deletedAt).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
-    const out: { w: Workout; agg: Agg }[] = [];
-    for (const w of ws) out.push({ w, agg: aggregate((await db.shotEntries.where('workoutId').equals(w.id).toArray()).filter((s) => !s.deletedAt && s.context === 'practice')) });
-    return out;
-  }, [today], [] as { w: Workout; agg: Agg }[]);
   return (
-    <Card title="Recent sessions" testId="w-recent">
-      {data.length === 0 ? <p className="meta">No workouts yet. Build one in Train and add it to your schedule.</p> : (
-        <ul className="list">
-          {data.map(({ w, agg }) => (
-            <li key={w.id}><button type="button" className="list-row" onClick={() => props.go('/schedule')}>
-              <span><b>{w.title}</b><small className="meta">{w.date}</small></span>
-              <span className="num right">{agg.attempts ? <><b>{formatPct(agg.pct, 0)}</b><small className="meta">{agg.makes}/{agg.attempts}</small></> : <small className="meta">— not logged</small>}</span>
-            </button></li>
-          ))}
-        </ul>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ flexShrink: 0 }}>
+      <defs>
+        <linearGradient id="v3SparkGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FF6B1A" stopOpacity="0.26" />
+          <stop offset="100%" stopColor="#FF6B1A" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {goal != null && (
+        <line x1={pad} x2={w - pad} y1={yAt(goal)} y2={yAt(goal)} stroke="#22C55E" strokeOpacity="0.55" strokeWidth="1" strokeDasharray="3 3" />
       )}
-    </Card>
-  );
-}
-
-function TrendWidget() {
-  const db = useDb();
-  const s = useSettings();
-  const ws = weekStartOf(todayLocal());
-  const from = addDays(ws, -7 * 7);
-  const rows = useLiveQuery(() => db.shotEntries.where('date').between(from, addDays(ws, 6), true, true).toArray(), [from, ws], [] as ShotEntry[]);
-  const weeks = Array.from({ length: 8 }, (_, i) => {
-    const a = addDays(from, i * 7);
-    return summarize(rows, 'practice', a, addDays(a, 6)).three;
-  });
-  const has = weeks.filter((w) => w.pct !== null).length;
-  return (
-    <Card title="3-pt trend · 8 weeks" testId="w-trend" right={<span className="meta">hollow = under {s.smallSampleThreshold} shots</span>}>
-      {has < 2 ? <p className="meta">Log 3-pointers in at least two different weeks to see a trend.</p> : <Sparkline points={weeks.map((w) => ({ v: w.pct, small: w.attempts < s.smallSampleThreshold }))} />}
-    </Card>
-  );
-}
-
-export function Sparkline(props: { points: { v: number | null; small: boolean }[]; h?: number }) {
-  const w = 320, h = props.h ?? 64;
-  const vals = props.points.map((p) => p.v).filter((v): v is number => v !== null);
-  const mn = Math.min(...vals) - 0.02, mx = Math.max(...vals) + 0.02;
-  const X = (i: number) => 6 + (i * (w - 12)) / (props.points.length - 1);
-  const Y = (v: number) => h - 6 - ((v - mn) / (mx - mn || 1)) * (h - 12);
-  // Gaps where there is no data: the line breaks, never drops to 0.
-  const segs: string[] = [];
-  let cur = '';
-  props.points.forEach((p, i) => {
-    if (p.v === null) { if (cur) segs.push(cur); cur = ''; return; }
-    cur += `${cur ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p.v).toFixed(1)}`;
-  });
-  if (cur) segs.push(cur);
-  const last = [...props.points].reverse().find((p) => p.v !== null);
-  return (
-    <svg className="spark" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`3-point trend, latest ${last ? formatPct(last.v, 0) : 'no data'}`} preserveAspectRatio="none">
-      {segs.map((d, i) => <path key={i} d={d} fill="none" stroke="var(--color-series-current)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />)}
-      {props.points.map((p, i) => p.v === null ? null : <circle key={i} cx={X(i)} cy={Y(p.v)} r={i === props.points.length - 1 ? 4.5 : 3.2} fill={p.small ? 'var(--color-bg-surface)' : 'var(--color-series-current)'} stroke="var(--color-series-current)" strokeWidth="2" />)}
+      <polygon points={area} fill="url(#v3SparkGrad)" />
+      <polyline points={poly} fill="none" stroke="#FF6B1A" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={lastX} cy={lastY} r="3.5" fill="#FF6B1A" stroke="#07080A" strokeWidth="1.5" />
     </svg>
   );
 }
 
-export { updateSettings };
+function FocusEditSheet(props: { initial: string[]; onClose: () => void; onSave: (texts: string[]) => Promise<void> }) {
+  const [f1, setF1] = useState(props.initial[0] ?? '');
+  const [f2, setF2] = useState(props.initial[1] ?? '');
+  const [saving, setSaving] = useState(false);
 
-/** Phase 2 entry point: last night's logged sleep (only real data) plus links to Recovery and Fuel. */
-function RecoveryHomeWidget(props: { go: (r: string) => void }) {
-  const db = useDb();
-  const today = todayLocal();
-  const last = useLiveQuery(async () => (await db.table('sleepLogs').where('date').equals(today).toArray() as { deletedAt: string | null; bedtime: string; wakeTime: string; durationMin: number; energy: number }[]).find((s) => !s.deletedAt) ?? null, [today]);
+  async function submit() {
+    setSaving(true);
+    try {
+      await props.onSave([f1, f2]);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <Card title="Sleep, recovery & fuel" testId="w-recovery">
-      <div className="soon-row"><span className="icon-tile"><Moon size={26} aria-hidden="true" /></span>
-        <p className="meta" data-testid="home-sleep">{last ? `Last night: ${last.bedtime}–${last.wakeTime} · ${fmtSleep(last.durationMin)} · energy ${last.energy}/5` : 'No sleep logged for last night yet.'}</p></div>
-      <div className="btn-row">
-        <button type="button" className="btn secondary" onClick={() => props.go('/recovery')} data-testid="home-recovery"><Moon size={20} aria-hidden="true" /> Recovery <ChevronRight size={18} aria-hidden="true" /></button>
-        <button type="button" className="btn secondary" onClick={() => props.go('/fuel')} data-testid="home-fuel"><Apple size={20} aria-hidden="true" /> Fuel <ChevronRight size={18} aria-hidden="true" /></button>
+    <Sheet title="Today's focus" onClose={props.onClose} testId="focus-edit-sheet">
+      <div className="col" style={{ gap: 12, marginTop: 10 }}>
+        <p className="muted" style={{ fontSize: 13 }}>
+          Keep 1–2 short coaching priorities from APEX or your last game review.
+        </p>
+        <label className="field">
+          <span>Priority 1</span>
+          <input
+            type="text"
+            value={f1}
+            onChange={(e) => setF1(e.target.value)}
+            placeholder="e.g. TOV ≤ 2 per game — slow down in traffic"
+            maxLength={100}
+            data-testid="focus-input-1"
+          />
+        </label>
+        <label className="field">
+          <span>Priority 2 (optional)</span>
+          <input
+            type="text"
+            value={f2}
+            onChange={(e) => setF2(e.target.value)}
+            placeholder="e.g. Two-foot finishes off both R & L hands"
+            maxLength={100}
+            data-testid="focus-input-2"
+          />
+        </label>
+        <button type="button" className="btn primary wide v3-lg" disabled={saving} onClick={submit} data-testid="focus-save-btn">
+          {saving ? 'Saving…' : 'Save focus'}
+        </button>
       </div>
-    </Card>
+    </Sheet>
   );
-}
-
-function fmtSleep(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return m ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
 }

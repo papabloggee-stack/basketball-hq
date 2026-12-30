@@ -4,11 +4,15 @@ import { addSetAndWait, openApp, waitSaved, go } from './helpers';
 test.describe('Half-court shot chart (built after Gate A)', () => {
   test('spots show % and makes/attempts, no-data is distinct, orientation correct, table edits save', async ({ page }, info) => {
     await openApp(page, '/court');
+    // v3 single designed empty state when 0 shots logged
+    await expect(page.getByTestId('stats-shooting-empty')).toBeVisible();
+    // Log one spot so the half-court renders while right corner remains no-data
+    await addSetAndWait(page, { cat: 'three', loc: 'Top of key 3', makes: '3', attempts: '5' });
+    await go(page, '/court');
     const rc = page.getByTestId('spot-sys-loc-3-right-corner');
     const lc = page.getByTestId('spot-sys-loc-3-left-corner');
     await expect(rc).toHaveAttribute('data-band', 'none');
     await expect(rc).toContainText('—');
-    await expect(page.getByTestId('court-pct')).toHaveText('—');
     await expect(page.getByTestId('court-orientation')).toContainText('hoop at top');
 
     // shooter's view: right corner on screen-right
