@@ -15,7 +15,7 @@ import { setDrillCompleted, setDrillEntrySetSize, workoutTables } from '../db/re
 import { createTapQueue } from '../db/tapQueue';
 import { useDb } from './context';
 import { liveLeaves, routeForEntry } from './homeData';
-import { Check, ListChecks, MapPin, Minus, Plus, RefreshCw, Share2, Sun, Undo2, ChevronRight } from './icons';
+import { Check, ListChecks, MapPin, Pencil, RefreshCw, Share2, Sun, Undo2, ChevronRight } from './icons';
 import { SetSizePicker, Sheet, Toast } from './kit';
 import { typesFor } from './LogScreen';
 import { buzz, getCourtMode, HAPTICS, setCourtMode, useSettings } from './settingsHooks';
@@ -97,6 +97,8 @@ function ShotTracker(props: TrackerProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [setTaps, setSetTaps] = useState(0);
   const [sheet, setSheet] = useState(false);
+  const [sizeSheet, setSizeSheet] = useState(false);
+  const spotTableRef = useRef<HTMLDivElement>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -338,12 +340,15 @@ function ShotTracker(props: TrackerProps) {
             >
               <Sun size={16} aria-hidden="true" />
             </button>
-            {category !== 'ft' && (
-              <div className="toggle2" role="radiogroup" aria-label="Open or contested" data-testid="trk-contested">
-                <button type="button" role="radio" aria-checked={!contested} className={!contested ? 'on' : ''} onClick={() => setContested(false)} data-testid="trk-open">Open</button>
-                <button type="button" role="radio" aria-checked={contested} className={contested ? 'on' : ''} onClick={() => setContested(true)} data-testid="trk-contested-on">Contested</button>
-              </div>
-            )}
+            <button
+              type="button"
+              className="v3-trk-ctrl v3-set-size-pill"
+              onClick={() => setSizeSheet(true)}
+              data-testid="trk-set-size-pill"
+              aria-label={`Set size ${setSize} shots`}
+            >
+              Set size {setSize} ▾
+            </button>
           </div>
         </div>
         <h1 id="trk-h" className="tracker-title" data-testid="tracker-title">{drillMode ? (drill?.name ?? '…') : 'Quick session'}</h1>
@@ -380,14 +385,17 @@ function ShotTracker(props: TrackerProps) {
             ))}
           </div>
         )}
-        <div className="row2">
-          <label className="field"><span>Shot type</span>
-            <select value={shotTypeId} onChange={(e) => setShotTypeId(e.target.value)} data-testid="trk-type">
-              <option value="">— not set —</option>
-              {typeOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </label>
-          <div />
+        <div className="v3-trk-controls" data-testid="trk-controls-row">
+          <select aria-label="Shot type" className="v3-trk-ctrl" value={shotTypeId} onChange={(e) => setShotTypeId(e.target.value)} data-testid="trk-type">
+            <option value="">Shot type</option>
+            {typeOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          {category !== 'ft' && (
+            <div className="toggle2 v3-trk-ctrl" role="radiogroup" aria-label="Open or contested" data-testid="trk-contested">
+              <button type="button" role="radio" aria-checked={!contested} className={!contested ? 'on' : ''} onClick={() => setContested(false)} data-testid="trk-open">Open</button>
+              <button type="button" role="radio" aria-checked={contested} className={contested ? 'on' : ''} onClick={() => setContested(true)} data-testid="trk-contested-on">Contested</button>
+            </div>
+          )}
         </div>
         <div className="tiles" data-testid="tracker-summary">
           <div className="tile"><span className="stat-label">Made</span><b className="num" data-testid="sum-made">{total.makes}</b></div>
@@ -397,6 +405,44 @@ function ShotTracker(props: TrackerProps) {
         <Court spots={spots} selected={selected} threshold={settings.smallSampleThreshold} thresholds={settings.perfThresholds} onSelect={selectSpot} />
         <p className="muted court-note" data-testid="court-orientation">Shooter’s view · hoop at top · your right = screen right. Grey hatched = under {settings.smallSampleThreshold} shots (a snapshot, not a skill rating). Dashed empty ring = nothing logged.</p>
         <Legend />
+        <div className="v3-spot-list" data-testid="trk-spot-list" style={{ marginTop: 10 }}>
+          <div className="v3-spot-list-head">
+            <span>Spot</span><span>Made</span><span>Att</span><span>%</span><span className="sr-only">Edit</span>
+          </div>
+          {spots.map((s) => {
+            const isSel = selected === s.location.id;
+            return (
+              <div
+                key={s.location.id}
+                className={`v3-spot-list-row ${isSel ? 'selected' : ''}`}
+                onClick={() => selectSpot(s.location.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && selectSpot(s.location.id)}
+                data-testid={`spot-list-row-${s.location.id}`}
+              >
+                <span className="v3-spot-list-name">{s.location.name}</span>
+                <span className="num">{s.agg.makes}</span>
+                <span className="num">{s.agg.attempts}</span>
+                <span className="num">{s.agg.attempts > 0 ? formatPct(s.agg.pct, 0) : '—'}</span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ minWidth: 36, minHeight: 36, padding: 6 }}
+                  aria-label={`Edit ${s.location.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    selectSpot(s.location.id);
+                    spotTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  data-testid={`spot-list-edit-${s.location.id}`}
+                >
+                  <Pencil size={15} aria-hidden="true" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
         {category === 'finishing' && (fin2ft?.attempts || fin1ftR?.attempts) ? (
           <div className="v3-card-quiet row between" style={{ marginTop: 8, fontSize: 12.5 }} data-testid="finishing-live-splits">
             <span>2-foot: <b style={{ color: '#86EFAC' }}>{fin2ft?.makes ?? 0}/{fin2ft?.attempts ?? 0}</b></span>
@@ -405,7 +451,7 @@ function ShotTracker(props: TrackerProps) {
         ) : null}
       </div>
 
-      <div className="card">
+      <div className="card" ref={spotTableRef}>
         <div className="overline-row"><span className="overline">Edit by location</span><span className="muted">Made can’t exceed attempts</span></div>
         <table className="tbl spot-table" data-testid="spot-table">
           <thead><tr><th>Shot location</th><th>Made</th><th>Att.</th><th>%</th></tr></thead>
@@ -469,13 +515,13 @@ function ShotTracker(props: TrackerProps) {
           <span className="qb-res num" data-testid="qb-result">{selAgg && selAgg.attempts > 0 ? `${selAgg.makes}/${selAgg.attempts} · ${formatPct(selAgg.pct, 0)}` : 'Not logged'}</span>
         </div>
         <div className="v3-tap-pair">
-          <button type="button" className="v3-tap-miss miss" onClick={() => tap('miss')} disabled={!sel} data-testid="miss"><Minus size={22} aria-hidden="true" /> MISS</button>
-          <button type="button" className="v3-tap-make make" onClick={() => tap('make')} disabled={!sel} data-testid="make"><Plus size={22} aria-hidden="true" /> MAKE</button>
+          <button type="button" className="v3-tap-miss miss" onClick={() => tap('miss')} disabled={!sel} data-testid="miss">MISS</button>
+          <button type="button" className="v3-tap-make make" onClick={() => tap('make')} disabled={!sel} data-testid="make">MAKE</button>
         </div>
-        <div className="v3-util-row">
-          <button type="button" className="btn ghost sm" style={{ opacity: queue.canUndo ? 0.85 : 0.4 }} onClick={undo} disabled={!queue.canUndo} data-testid="undo"><Undo2 size={16} aria-hidden="true" /> Undo</button>
-          <button type="button" className="btn secondary sm" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={16} aria-hidden="true" /> + Set of {setSize}</button>
-          <button type="button" className="btn secondary sm" style={{ borderColor: 'rgba(255,255,255,0.22)', color: 'var(--v3-text-primary)' }} onClick={() => nextSpot()} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={16} aria-hidden="true" /></button>
+        <div className="v3-util-row v3-util-3tier">
+          <button type="button" className="btn ghost sm v3-util-undo" style={{ opacity: queue.canUndo ? 0.9 : 0.4 }} onClick={undo} disabled={!queue.canUndo} data-testid="undo"><Undo2 size={16} aria-hidden="true" /> Undo</button>
+          <button type="button" className="btn secondary sm v3-util-enter" onClick={() => setSheet(true)} disabled={!sel} data-testid="enter-set"><ListChecks size={16} aria-hidden="true" /> Enter set</button>
+          <button type="button" className="btn secondary sm v3-util-next" onClick={() => nextSpot()} disabled={!sel} data-testid="next-spot">Next spot <ChevronRight size={16} aria-hidden="true" /></button>
         </div>
         {drillMode && drill && (
           <div className={`qb-row4 ${drill.completed ? 'has-untick' : ''}`}>
@@ -487,6 +533,14 @@ function ShotTracker(props: TrackerProps) {
         )}
       </div>
 
+      {sizeSheet && (
+        <Sheet title="Set size" onClose={() => setSizeSheet(false)} testId="trk-setsize-sheet">
+          <p className="overline sheet-sub">Shots per set</p>
+          <SetSizePicker value={setSize} onChange={(n) => void changeSetSize(n)} testId="trk-setsize-picker" />
+          <p className="meta">Used for set progress and Enter set.</p>
+          <button type="button" className="btn primary xl" onClick={() => setSizeSheet(false)} data-testid="trk-setsize-done">Use {setSize} shots</button>
+        </Sheet>
+      )}
       {sheet && sel && (
         <Sheet title="Enter a set" onClose={() => setSheet(false)} testId="set-sheet">
           <p className="muted">{sel.location.name} · {CATEGORY_LABEL[category]}</p>
