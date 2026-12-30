@@ -24,7 +24,7 @@ export function LogSheet(props: { onClose: () => void; go: (route: string) => vo
         <button type="button" className="log-tile" onClick={() => props.go('/train/today')} data-testid="log-workout"><Dumbbell size={24} aria-hidden="true" /><span>Start a workout</span></button>
         <button type="button" className="log-tile" onClick={() => props.go('/log')} data-testid="log-manual"><Pencil size={24} aria-hidden="true" /><span>Manual entry &amp; fixes</span></button>
         <button type="button" className="log-tile soon" disabled aria-disabled="true"><Trophy size={24} aria-hidden="true" /><span>Game<small>Phase 2</small></span></button>
-        <button type="button" className="log-tile soon" disabled aria-disabled="true"><Moon size={24} aria-hidden="true" /><span>Sleep &amp; energy<small>Phase 2</small></span></button>
+        <button type="button" className="log-tile" onClick={() => props.go('/recovery')} data-testid="log-sleep"><Moon size={24} aria-hidden="true" /><span>Sleep &amp; energy</span></button>
         <button type="button" className="log-tile soon" disabled aria-disabled="true"><NotebookPen size={24} aria-hidden="true" /><span>Note / film<small>Phase 2</small></span></button>
       </div>
     </Sheet>

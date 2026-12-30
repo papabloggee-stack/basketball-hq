@@ -53,7 +53,7 @@ describe('schema v2 migration (additive) keeps every existing row', () => {
     v1.close();
 
     const v2 = await openAppDb({ name, versions: APP_SCHEMA, safetyName });
-    expect(v2.verno).toBe(2);
+    expect(v2.verno).toBe(3);
     const after = await buildBackup(v2);
     for (const [table, rows] of Object.entries(before.tables)) expect(after.tables[table]).toEqual(rows); // byte-for-byte the same rows
     expect(after.tables.liftSets).toEqual([]);
@@ -98,7 +98,7 @@ describe('schema v2 migration (additive) keeps every existing row', () => {
     await addLiftSet(db, { drillEntryId: entries[0]!.id, reps: 5, weightKg: 62.5, done: true }, tracker);
     const { text } = await exportBackup(db);
     const b1 = JSON.parse(text);
-    expect(b1.schemaVersion).toBe(2);
+    expect(b1.schemaVersion).toBe(3);
     expect(b1.counts.liftSets).toBe(2);
     const { db: other, tracker: t2, safetyName: s2 } = await freshDb();
     const v2 = await validateBackupText(text, other);

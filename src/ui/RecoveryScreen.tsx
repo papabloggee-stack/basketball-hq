@@ -1,0 +1,249 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { addDays, todayLocal, weekStartOf } from '../domain/dates';
+import { clockText, fmtDuration, isRecoveryActivity, recoveryWeek, sleepDurationMin, type RecoveryWeek } from '../domain/recovery';
+import { SORENESS_AREA_CHOICES, type RecoveryCheckin, type RecoveryItem, type SleepLog } from '../domain/wellbeing';
+import { minutesToHhmm, type Activity } from '../domain/workouts';
+import { friendlyMessage } from '../db/errors';
+import {
+  getRecoveryRoutine, routineForDay, saveRecoveryCheckin, saveSleepLog, setRecoveryRoutine, setSleepLogDeleted, wellbeingTables,
+} from '../db/repo/wellbeing';
+import { setActivityStatus, toggleActivityStep, workoutTables } from '../db/repo/workouts';
+import { buildResetSummary } from '../share/wellbeing';
+import { longDate, shortDate } from '../share/summary';
+import { useDb } from './context';
+import { Share2 } from './icons';
+import { TimeInput24 } from './kit';
+import { DayNav, RatingPicker, TextShareSheet } from './WellbeingKit';
+
+type Tab = 'log' | 'week';
+
+/** Recovery (phase 2, for RESET): sleep log, recovery routine, weekly summary, Share with RESET. Minimal UI; redesign comes later. */
+export function RecoveryScreen() {
+  const [tab, setTab] = useState<Tab>('log');
+  const [date, setDate] = useState(todayLocal());
+  const [share, setShare] = useState(false);
+  const week = useRecoveryWeek(date);
+  return (
+    <section className="screen" aria-label="Recovery" data-testid="recovery-screen">
+      <div className="seg" role="tablist" aria-label="Recovery views">
+        <button type="button" role="tab" aria-selected={tab === 'log'} className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')} data-testid="recovery-tab-log">Log</button>
+        <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'on' : ''} onClick={() => setTab('week')} data-testid="recovery-tab-week">Week</button>
+      </div>
+      {tab === 'log' ? <RecoveryLog date={date} setDate={setDate} /> : <RecoveryWeekView date={date} setDate={setDate} week={week} onShare={() => setShare(true)} />}
+      {share && week && <TextShareSheet title="Share with RESET" coach="RESET" text={buildResetSummary(week)} onClose={() => setShare(false)} testId="reset-share-sheet" />}
+    </section>
+  );
+}
+
+export function useRecoveryData() {
+  const db = useDb();
+  return useLiveQuery(async () => {
+    const tb = wellbeingTables(db);
+    const [sleepLogs, checkins, activities, workouts] = await Promise.all([
+      tb.sleepLogs.toArray(),
+      tb.recoveryCheckins.toArray(),
+      workoutTables(db).activities.toArray(),
+      workoutTables(db).workouts.toArray(),
+    ]);
+    return { sleepLogs, checkins, activities, workouts };
+  }, [db]);
+}
+
+function useRecoveryWeek(date: string): RecoveryWeek | undefined {
+  const data = useRecoveryData();
+  return useMemo(() => (data ? recoveryWeek(data, date) : undefined), [data, date]);
+}
+
+function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
+  const db = useDb();
+  const { date } = props;
+  const existing = useLiveQuery(async () => (await wellbeingTables(db).sleepLogs.where('date').equals(date).toArray()).find((s) => !s.deletedAt) ?? null, [db, date]);
+  const [bedtime, setBedtime] = useState('');
+  const [wake, setWake] = useState('');
+  const [quality, setQuality] = useState(0);
+  const [soreness, setSoreness] = useState(0);
+  const [energy, setEnergy] = useState(0);
+  const [areas, setAreas] = useState<string[]>([]);
+  const [areaText, setAreaText] = useState('');
+  const [notes, setNotes] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const loadedFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (existing === undefined || loadedFor.current === date) return;
+    loadedFor.current = date;
+    setBedtime(existing?.bedtime ?? '');
+    setWake(existing?.wakeTime ?? '');
+    setQuality(existing?.quality ?? 0);
+    setSoreness(existing?.soreness ?? 0);
+    setEnergy(existing?.energy ?? 0);
+    setAreas(existing?.sorenessAreas ?? []);
+    setNotes(existing?.notes ?? '');
+    setErr(null); setMsg(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing, date]);
+
+  const dur = bedtime && wake ? sleepDurationMin(bedtime, wake) : null;
+
+  const save = async () => {
+    setErr(null); setMsg(null);
+    try {
+      const extra = areaText.split(',').map((s) => s.trim()).filter(Boolean);
+      await saveSleepLog(db, { date, bedtime, wakeTime: wake, quality, soreness, energy, sorenessAreas: [...areas, ...extra], notes });
+      setAreaText('');
+      setMsg('Sleep saved.');
+    } catch (e) { setErr(friendlyMessage(e)); }
+  };
+
+  return (
+    <>
+      <DayNav date={date} onChange={props.setDate} label="Morning of (the day you woke up)" testId="sleep-date" />
+      <div className="card" data-testid="sleep-form">
+        <div className="card-head"><span className="overline">Sleep</span>{existing && <span className="chip">Logged</span>}</div>
+        <div className="row2">
+          <label className="field"><span className="label">Bedtime (24h)</span>
+            <TimeInput24 value={bedtime} onChange={setBedtime} placeholder="23:15" ariaLabel="Bedtime" className="time-input-24" testId="sleep-bedtime" /></label>
+          <label className="field"><span className="label">Wake time (24h)</span>
+            <TimeInput24 value={wake} onChange={setWake} placeholder="07:00" ariaLabel="Wake time" className="time-input-24" testId="sleep-wake" /></label>
+        </div>
+        <p className="meta" data-testid="sleep-duration">Time asleep: {dur === null ? '—' : fmtDuration(dur)}</p>
+        <RatingPicker label="Sleep quality" value={quality} onChange={setQuality} testId="sleep-quality" low="poor" high="great" />
+        <RatingPicker label="Soreness" value={soreness} onChange={setSoreness} testId="sleep-soreness" low="none" high="very sore" />
+        <div className="field"><span className="label">Sore areas (optional)</span>
+          <div className="chips">
+            {[...new Set([...SORENESS_AREA_CHOICES, ...areas])].map((a) => (
+              <button key={a} type="button" className={`chip ${areas.includes(a) ? 'on' : ''}`} aria-pressed={areas.includes(a)}
+                onClick={() => setAreas(areas.includes(a) ? areas.filter((x) => x !== a) : [...areas, a])} data-testid={`sore-${a.toLowerCase()}`}>{a}</button>
+            ))}
+          </div>
+          <input type="text" value={areaText} onChange={(e) => setAreaText(e.target.value)} placeholder="Other area (optional)" aria-label="Other sore area" data-testid="sore-other" />
+        </div>
+        <RatingPicker label="Energy" value={energy} onChange={setEnergy} testId="sleep-energy" low="drained" high="fresh" />
+        <label className="field"><span className="label">Notes (optional)</span>
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} data-testid="sleep-notes" /></label>
+        {err && <p className="error" role="alert" data-testid="sleep-error">{err}</p>}
+        {msg && <p className="meta" role="status" data-testid="sleep-saved">{msg}</p>}
+        <div className="btn-row">
+          <button type="button" className="btn primary" onClick={() => void save()} data-testid="sleep-save">{existing ? 'Update sleep' : 'Save sleep'}</button>
+          {existing && <button type="button" className="btn ghost" onClick={() => void setSleepLogDeleted(db, existing.id, true)} data-testid="sleep-delete">Delete</button>}
+        </div>
+      </div>
+      <RoutineCard date={date} />
+    </>
+  );
+}
+
+function RoutineCard(props: { date: string }) {
+  const db = useDb();
+  const { date } = props;
+  const routine = useLiveQuery(() => getRecoveryRoutine(db), [db], undefined as string[] | undefined);
+  const checkin = useLiveQuery(async () => (await wellbeingTables(db).recoveryCheckins.where('date').equals(date).toArray()).find((c) => !c.deletedAt), [db, date], undefined as RecoveryCheckin | undefined);
+  const acts = useLiveQuery(() => workoutTables(db).activities.where('date').equals(date).filter((a) => !a.deletedAt && isRecoveryActivity(a)).toArray(), [db, date], [] as Activity[]);
+  const [edit, setEdit] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const items: RecoveryItem[] = routine ? routineForDay(routine, checkin) : [];
+
+  const toggle = async (id: string, done: boolean) => {
+    const next = items.map((i) => (i.id === id ? { ...i, done } : i));
+    try { await saveRecoveryCheckin(db, date, next); } catch (e) { setErr(friendlyMessage(e)); }
+  };
+  const saveList = async () => {
+    try { await setRecoveryRoutine(db, draft.split('\n')); setEdit(false); setErr(null); } catch (e) { setErr(friendlyMessage(e)); }
+  };
+
+  return (
+    <div className="card" data-testid="routine-card">
+      <div className="card-head"><span className="overline">Recovery routine</span>
+        <button type="button" className="btn ghost sm" onClick={() => { setDraft((routine ?? []).join('\n')); setEdit(!edit); }} data-testid="routine-edit">{edit ? 'Cancel' : 'Edit list'}</button></div>
+      {edit ? (
+        <div className="field">
+          <span className="label">One item per line</span>
+          <textarea rows={4} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="routine-list" />
+          <button type="button" className="btn secondary" onClick={() => void saveList()} data-testid="routine-save-list">Save list</button>
+        </div>
+      ) : (
+        <ul className="list flush" data-testid="routine-items">
+          {items.map((i) => (
+            <li key={i.id}><label className="list-row">
+              <input type="checkbox" className="cbox" checked={i.done} onChange={(e) => void toggle(i.id, e.target.checked)} data-testid={`routine-item-${i.title.toLowerCase().replace(/\s+/g, '-')}`} />
+              <span className="grow">{i.title}</span>
+            </label></li>
+          ))}
+          {routine && items.length === 0 && <li className="meta">No routine items yet. Use Edit list to add some.</li>}
+        </ul>
+      )}
+      {acts.length > 0 && (
+        <>
+          <p className="meta">Scheduled today</p>
+          <ul className="list flush" data-testid="routine-scheduled">
+            {acts.map((a) => (
+              <li key={a.id}>
+                <label className="list-row">
+                  <input type="checkbox" className="cbox" checked={a.status === 'completed'} onChange={() => void setActivityStatus(db, a.id, a.status === 'completed' ? 'planned' : 'completed')} data-testid={`routine-act-${a.id}`} />
+                  <span className="grow">{a.title}{a.plannedStartMin !== null ? <small className="meta"> · {minutesToHhmm(a.plannedStartMin)}</small> : null}</span>
+                </label>
+                {(a.steps ?? []).map((s) => (
+                  <label key={s.id} className="list-row step-row">
+                    <input type="checkbox" className="cbox" checked={s.done} onChange={() => void toggleActivityStep(db, a.id, s.id)} />
+                    <span className="grow">{s.title}</span>
+                  </label>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {err && <p className="error" role="alert">{err}</p>}
+    </div>
+  );
+}
+
+function RecoveryWeekView(props: { date: string; setDate: (d: string) => void; week: RecoveryWeek | undefined; onShare: () => void }) {
+  const w = props.week;
+  const start = weekStartOf(props.date);
+  return (
+    <>
+      <div className="btn-row" style={{ flexWrap: "nowrap", alignItems: "center" }}>
+        <button type="button" className="btn secondary sm" onClick={() => props.setDate(addDays(start, -7))} data-testid="recovery-prev-week">‹ Previous</button>
+        <span className="meta grow center" data-testid="recovery-week-label">{shortDate(start)} – {shortDate(addDays(start, 6))}</span>
+        <button type="button" className="btn secondary sm" onClick={() => props.setDate(addDays(start, 7))} data-testid="recovery-next-week">Next ›</button>
+      </div>
+      <button type="button" className="btn secondary wide" onClick={props.onShare} disabled={!w} data-testid="share-reset"><Share2 size={20} aria-hidden="true" /> Share with RESET</button>
+      {!w ? <p className="meta">Loading…</p> : (
+        <>
+          <div className="card" data-testid="recovery-week-sleep">
+            <div className="card-head"><span className="overline">Sleep</span></div>
+            <ul className="list flush">
+              <li>Nights logged: {w.nightsLogged} of 7</li>
+              <li>Average sleep: {fmtDuration(w.avgSleepMin === null ? null : Math.round(w.avgSleepMin))}</li>
+              <li>Average bedtime: {clockText(w.avgBedMin)}{w.bedSpreadMin !== null ? ` (±${w.bedSpreadMin} min)` : ''}</li>
+              <li>Average wake time: {clockText(w.avgWakeMin)}{w.wakeSpreadMin !== null ? ` (±${w.wakeSpreadMin} min)` : ''}</li>
+              <li>Nights under 8h: {w.nightsLogged ? `${w.nightsUnder8h} of ${w.nightsLogged}` : '—'}</li>
+              <li>Soreness avg: {w.avgSoreness === null ? '—' : Math.round(w.avgSoreness * 10) / 10}/5{w.sorenessTrend ? ` · ${w.sorenessTrend.direction === 'steady' ? 'steady' : w.sorenessTrend.direction === 'up' ? 'rising' : 'falling'}` : ''}</li>
+              <li>Energy avg: {w.avgEnergy === null ? '—' : Math.round(w.avgEnergy * 10) / 10}/5{w.energyTrend ? ` · ${w.energyTrend.direction}` : ''}</li>
+            </ul>
+          </div>
+          <div className="card" data-testid="recovery-week-nights">
+            <div className="card-head"><span className="overline">Nights</span></div>
+            {w.nights.length === 0 ? <p className="meta">No sleep logged this week.</p> : (
+              <ul className="list flush">
+                {w.nights.map((n: SleepLog) => <li key={n.id}>{longDate(n.date)}: {n.bedtime}–{n.wakeTime} · {fmtDuration(n.durationMin)} · Q{n.quality} · S{n.soreness} · E{n.energy}</li>)}
+              </ul>
+            )}
+          </div>
+          <div className="card" data-testid="recovery-week-routine">
+            <div className="card-head"><span className="overline">Recovery &amp; training</span></div>
+            <ul className="list flush">
+              <li>Routine days with something done: {w.routineDaysDone} of 7</li>
+              <li>Scheduled stretch / mobility / recovery: {w.scheduledRecoveryDone} of {w.scheduledRecoveryTotal} done</li>
+              <li>Training days: {w.trainingDays} · workouts completed: {w.workoutsDone}</li>
+            </ul>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

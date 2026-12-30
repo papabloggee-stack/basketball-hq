@@ -7,6 +7,8 @@ import { DbContext } from './context';
 import { CourtScreen } from './CourtScreen';
 import { DataScreen } from './DataScreen';
 import { ErrorBoundary } from './ErrorBoundary';
+import { FuelScreen } from './FuelScreen';
+import { RecoveryScreen } from './RecoveryScreen';
 import { HomeScreen } from './HomeScreen';
 import { Share2 } from './icons';
 import { ArrowLeft, CalendarDays, ChartColumn, Dumbbell, Ellipsis, House, Plus } from './icons';
@@ -52,6 +54,7 @@ const TABS: { id: Tab; label: string; Icon: typeof House }[] = [
  *  #/ home · #/schedule · #/train[/today|/workouts|/drills] · #/train/workout/<id> (builder)
  *  #/track[/<drillEntryId>] (full-screen tracker) · #/stats[/summary] (shooting court | summary)
  *  #/more · #/more/data · #/more/settings · #/log (manual entry & corrections)
+ *  #/recovery · #/fuel (phase 2: sleep & recovery for RESET, food & water for FUEL; reached from More / Home / Log)
  *  Legacy aliases kept so old links work: #/court → #/stats, #/data → #/more/data.
  */
 export interface Route { tab: Tab; parts: string[] }
@@ -61,7 +64,7 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'data') parts = ['more', 'data'];
   const head = parts[0] ?? 'home';
   if (head === 'track') return { tab: 'train', parts };
-  if (head === 'log') return { tab: 'more', parts };
+  if (head === 'log' || head === 'recovery' || head === 'fuel') return { tab: 'more', parts };
   const tab = (TABS.find((t) => t.id === head)?.id ?? 'home') as Tab;
   return { tab, parts: [tab, ...parts.slice(1)] };
 }
@@ -86,7 +89,8 @@ export function App({ db }: { db: BhqDb }) {
   const nav = (path: string, replace = false) => { if (replace) history.replaceState(null, '', `#${path.startsWith('/') ? path : `/${path}`}`); else location.hash = path; const r = parseRoute(location.hash); setRoute(r); if (r.parts[0] === 'schedule' && isLocalDate(r.parts[1])) setDate(r.parts[1]); window.scrollTo(0, 0); };
 
   const p = route.parts;
-  const fullScreen = p[0] === 'track' || (p[0] === 'train' && p[1] === 'workout') || p[0] === 'log' || (p[0] === 'more' && !!p[1]);
+  const wellbeing = p[0] === 'recovery' || p[0] === 'fuel';
+  const fullScreen = p[0] === 'track' || (p[0] === 'train' && p[1] === 'workout') || p[0] === 'log' || (p[0] === 'more' && !!p[1]) || wellbeing;
   const showLog = !fullScreen && !logOpen; // header "+ Log" pill: five tab screens only (PIXEL v1.1 §6.8)
   let title = '';
   let back: (() => void) | null = null;
@@ -95,6 +99,12 @@ export function App({ db }: { db: BhqDb }) {
   if (p[0] === 'track') {
     title = p[1] ? 'Workout' : 'Quick shot set'; back = () => history.length > 1 ? history.back() : nav('/train');
     screen = <TrackerScreen key={p[1] ?? 'quick'} drillEntryId={p[1]} date={date} setDate={setDate} go={nav} onShareWorkout={(workoutId) => setShare({ workoutId })} />;
+  } else if (p[0] === 'recovery') {
+    title = 'Recovery'; back = () => nav('/more');
+    screen = <RecoveryScreen />;
+  } else if (p[0] === 'fuel') {
+    title = 'Fuel'; back = () => nav('/more');
+    screen = <FuelScreen />;
   } else if (p[0] === 'log') {
     title = 'Log & correct'; back = () => nav('/more');
     screen = <LogScreen date={date} setDate={setDate} preset={preset} />;

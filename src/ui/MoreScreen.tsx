@@ -3,7 +3,7 @@ import { CATEGORY_LABEL, HOME_WIDGET_LABEL, SHOT_CATEGORIES, normalizeWidgets, t
 import { friendlyMessage } from '../db/errors';
 import { updateSettings } from '../db/repo/settings';
 import { useDb, useSaveState } from './context';
-import { ChevronDown, ChevronRight, ChevronUp, Share2, Copy, Download, HardDrive, LayoutDashboard, Moon, Pencil, Settings, Target, Trophy } from './icons';
+import { Apple, ChevronDown, ChevronRight, ChevronUp, Share2, Copy, Download, HardDrive, LayoutDashboard, Moon, Pencil, Settings, Target, Trophy } from './icons';
 import { SetSizePicker, Sheet } from './kit';
 import { getCourtMode, setCourtMode, useSettings } from './settingsHooks';
 
@@ -36,7 +36,8 @@ export function MoreScreen(props: { go: (r: string) => void; onShare: () => void
         </button></li>
         <Row icon={<Settings size={20} />} label="Settings" sub="Vibration, court mode, set sizes, widgets" to="/more/settings" testId="more-settings" />
         <Row icon={<Trophy size={20} />} label="Game journal" soon />
-        <Row icon={<Moon size={20} />} label="Recovery" soon />
+        <Row icon={<Moon size={20} />} label="Recovery" sub="Sleep log, recovery routine, weekly summary for RESET" to="/recovery" testId="more-recovery" />
+        <Row icon={<Apple size={20} />} label="Fuel" sub="Meals, water, weekly summary for FUEL" to="/fuel" testId="more-fuel" />
         <Row icon={<Target size={20} />} label="Goals & development plan" soon />
       </ul>
       <p className="meta center">Basketball HQ · build {__BHQ_BUILD__}</p>

@@ -42,17 +42,32 @@ export const V2_STORES: Record<string, string> = {
   liftSets: 'id, workoutId, drillEntryId, date',
 };
 
-export const APP_SCHEMA: SchemaVersion[] = [{ version: 1, stores: V1_STORES }, { version: 2, stores: V2_STORES }];
+/**
+ * v3 (phase 2, 30 Dec 2026): Recovery (sleep log, recovery routine check-ins) and Fuel (meal log, daily water).
+ * ADDITIVE ONLY: four new tables, no existing table or index changes, no data rewrite, no upgrade() needed.
+ */
+export const V3_STORES: Record<string, string> = {
+  sleepLogs: 'id, date',
+  recoveryCheckins: 'id, date',
+  meals: 'id, date',
+  waterLogs: 'id, date',
+};
+
+export const APP_SCHEMA: SchemaVersion[] = [
+  { version: 1, stores: V1_STORES },
+  { version: 2, stores: V2_STORES },
+  { version: 3, stores: V3_STORES },
+];
 
 /**
  * TEST-ONLY additive version used to prove "app updates preserve data" end-to-end.
  * It is included only in a build made with VITE_BHQ_TEST_SCHEMA_BUMP=1 (never shipped).
  */
 export const TEST_BUMP_VERSION: SchemaVersion = {
-  version: 3,
+  version: 4,
   stores: { migrationProbe: 'id' },
   upgrade: async (tx) => {
-    await tx.table('migrationProbe').put({ id: 'probe', note: 'v3 additive migration ran', at: new Date().toISOString() });
+    await tx.table('migrationProbe').put({ id: 'probe', note: 'v4 additive migration ran', at: new Date().toISOString() });
   },
 };
 

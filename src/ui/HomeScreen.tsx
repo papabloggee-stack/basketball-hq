@@ -9,7 +9,7 @@ import { spotState } from '../domain/court';
 import { updateSettings } from '../db/repo/settings';
 import { setActivityStatus, workoutTables } from '../db/repo/workouts';
 import { useDb } from './context';
-import { CalendarDays, Check, Flag, Moon, Play, Target, TriangleAlert } from './icons';
+import { Apple, CalendarDays, Check, ChevronRight, Flag, Moon, Play, Target, TriangleAlert } from './icons';
 import { pickHero, resumeRoute, routeForEntry, useNextActivity, useTodayWorkouts } from './homeData';
 import { useSettings } from './settingsHooks';
 import { Glyph } from './perf';
@@ -29,7 +29,7 @@ export function HomeScreen(props: { go: (r: string) => void; openLog: () => void
     trend: () => <TrendWidget />,
     upcoming: () => <Soon id="upcoming" title="Coming up" body="Games and camps you schedule will show here (game tracking is Phase 2)." icon={<Flag size={26} aria-hidden="true" />} />,
     priorities: () => <Soon id="priorities" title="Development priorities" body="Your top goals and progress. Goals arrive in Phase 2." icon={<Target size={26} aria-hidden="true" />} />,
-    recovery: () => <Soon id="recovery" title="Sleep & recovery" body="Last night's sleep and energy. Recovery logging arrives in Phase 2." icon={<Moon size={26} aria-hidden="true" />} />,
+    recovery: () => <RecoveryHomeWidget go={props.go} />,
   };
   return (
     <section className="screen home" aria-label="Home" data-testid="home">
@@ -241,3 +241,26 @@ export function Sparkline(props: { points: { v: number | null; small: boolean }[
 }
 
 export { updateSettings };
+
+/** Phase 2 entry point: last night's logged sleep (only real data) plus links to Recovery and Fuel. */
+function RecoveryHomeWidget(props: { go: (r: string) => void }) {
+  const db = useDb();
+  const today = todayLocal();
+  const last = useLiveQuery(async () => (await db.table('sleepLogs').where('date').equals(today).toArray() as { deletedAt: string | null; bedtime: string; wakeTime: string; durationMin: number; energy: number }[]).find((s) => !s.deletedAt) ?? null, [today]);
+  return (
+    <Card title="Sleep, recovery & fuel" testId="w-recovery">
+      <div className="soon-row"><span className="icon-tile"><Moon size={26} aria-hidden="true" /></span>
+        <p className="meta" data-testid="home-sleep">{last ? `Last night: ${last.bedtime}–${last.wakeTime} · ${fmtSleep(last.durationMin)} · energy ${last.energy}/5` : 'No sleep logged for last night yet.'}</p></div>
+      <div className="btn-row">
+        <button type="button" className="btn secondary" onClick={() => props.go('/recovery')} data-testid="home-recovery"><Moon size={20} aria-hidden="true" /> Recovery <ChevronRight size={18} aria-hidden="true" /></button>
+        <button type="button" className="btn secondary" onClick={() => props.go('/fuel')} data-testid="home-fuel"><Apple size={20} aria-hidden="true" /> Fuel <ChevronRight size={18} aria-hidden="true" /></button>
+      </div>
+    </Card>
+  );
+}
+
+function fmtSleep(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
+}
