@@ -1,10 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { aggregateGames, type FilmClip, type GameLog, type PhysicalTest, type ScoutingProfile } from '../domain/games';
 import { getScoutingProfile, saveScoutingProfile, v3Tables } from '../db/repo/v3';
 import { useDb } from './context';
 import { Copy, Download, Film, Pencil, Printer } from './icons';
 import { Sheet, Toast } from './kit';
+import { clearDraft, loadDraft, saveDraft } from './drafts';
 
 const DEFAULT_PROFILE: Omit<ScoutingProfile, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'> = {
   fullName: 'Raman Kataria',
@@ -316,21 +317,50 @@ export function ScoutingProfileScreen() {
   );
 }
 
+interface ScoutingDraft {
+  fullName: string; age: string; position: string; club: string; city: string;
+  languages: string; highlightLabel: string; highlightUrl: string; teamHistory: string;
+}
+
 function EditScoutingSheet(props: {
   initial: Omit<ScoutingProfile, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>;
   onClose: () => void;
   onSave: (p: Omit<ScoutingProfile, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>) => Promise<void>;
 }) {
-  const [fullName, setFullName] = useState(props.initial.fullName);
-  const [age, setAge] = useState(String(props.initial.age));
-  const [position, setPosition] = useState(props.initial.position);
-  const [club, setClub] = useState(props.initial.club);
-  const [city, setCity] = useState(props.initial.city);
-  const [languages, setLanguages] = useState(props.initial.languages);
-  const [highlightLabel, setHighlightLabel] = useState(props.initial.highlightLabel ?? '2026 Winter Highlights');
-  const [highlightUrl, setHighlightUrl] = useState(props.initial.highlightUrl ?? '');
-  const [teamHistory, setTeamHistory] = useState(props.initial.teamHistory ?? '');
-  const [headshotDataUrl, setHeadshotDataUrl] = useState<string | null>(props.initial.headshotDataUrl ?? null);
+  const savedDraft = loadDraft<ScoutingDraft>('scouting-profile');
+  const [restored] = useState(!!savedDraft);
+  const initHighlightLabel = props.initial.highlightLabel ?? '2026 Winter Highlights';
+  const initHighlightUrl = props.initial.highlightUrl ?? '';
+  const initTeamHistory = props.initial.teamHistory ?? '';
+  const initHeadshot = props.initial.headshotDataUrl ?? null;
+  const [fullName, setFullName] = useState(savedDraft?.fullName ?? props.initial.fullName);
+  const [age, setAge] = useState(savedDraft?.age ?? String(props.initial.age));
+  const [position, setPosition] = useState(savedDraft?.position ?? props.initial.position);
+  const [club, setClub] = useState(savedDraft?.club ?? props.initial.club);
+  const [city, setCity] = useState(savedDraft?.city ?? props.initial.city);
+  const [languages, setLanguages] = useState(savedDraft?.languages ?? props.initial.languages);
+  const [highlightLabel, setHighlightLabel] = useState(savedDraft?.highlightLabel ?? initHighlightLabel);
+  const [highlightUrl, setHighlightUrl] = useState(savedDraft?.highlightUrl ?? initHighlightUrl);
+  const [teamHistory, setTeamHistory] = useState(savedDraft?.teamHistory ?? initTeamHistory);
+  const [headshotDataUrl, setHeadshotDataUrl] = useState<string | null>(initHeadshot);
+
+  const dirty =
+    fullName !== props.initial.fullName ||
+    age !== String(props.initial.age) ||
+    position !== props.initial.position ||
+    club !== props.initial.club ||
+    city !== props.initial.city ||
+    languages !== props.initial.languages ||
+    highlightLabel !== initHighlightLabel ||
+    highlightUrl !== initHighlightUrl ||
+    teamHistory !== initTeamHistory ||
+    headshotDataUrl !== initHeadshot;
+
+  useEffect(() => {
+    if (dirty) {
+      saveDraft<ScoutingDraft>('scouting-profile', { fullName, age, position, club, city, languages, highlightLabel, highlightUrl, teamHistory });
+    }
+  }, [dirty, fullName, age, position, club, city, languages, highlightLabel, highlightUrl, teamHistory]);
 
   function onPhoto(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -343,8 +373,22 @@ function EditScoutingSheet(props: {
   }
 
   return (
-    <Sheet title="Edit scouting profile" onClose={props.onClose} testId="scouting-edit-sheet">
+    <Sheet
+      title="Edit scouting profile"
+      onClose={props.onClose}
+      testId="scouting-edit-sheet"
+      dirty={dirty}
+      onKeepDraft={() => {
+        saveDraft<ScoutingDraft>('scouting-profile', { fullName, age, position, club, city, languages, highlightLabel, highlightUrl, teamHistory });
+        props.onClose();
+      }}
+      onDiscard={() => {
+        clearDraft('scouting-profile');
+        props.onClose();
+      }}
+    >
       <div className="col" style={{ gap: 10, marginTop: 10 }}>
+        {(restored || dirty) && <span className="pill" style={{ alignSelf: 'flex-start', fontSize: 11.5 }}>{restored ? 'Draft restored' : 'Draft saved'}</span>}
         <div className="grid-2" style={{ gap: 8 }}>
           <label className="field"><span>Full name</span><input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
           <label className="field"><span>Age</span><input type="number" value={age} onChange={(e) => setAge(e.target.value)} /></label>
@@ -363,7 +407,7 @@ function EditScoutingSheet(props: {
         <button
           type="button"
           className="btn primary wide v3-lg"
-          onClick={() => void props.onSave({
+          onClick={() => { clearDraft('scouting-profile'); void props.onSave({
             fullName: fullName.trim() || 'Raman Kataria',
             age: Math.max(10, Number(age) || 15),
             position: position.trim() || 'Guard',
@@ -376,7 +420,7 @@ function EditScoutingSheet(props: {
             highlightUrl: highlightUrl.trim(),
             fullGameUrls: props.initial.fullGameUrls ?? [],
             teamHistory: teamHistory.trim(),
-          })}
+          }); }}
           data-testid="scouting-save-btn"
         >
           Save profile

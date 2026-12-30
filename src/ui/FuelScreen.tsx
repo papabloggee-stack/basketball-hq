@@ -12,7 +12,7 @@ import { buildFuelSummary } from '../share/wellbeing';
 import { shortDate } from '../share/summary';
 import { useDb } from './context';
 import { Share2 } from './icons';
-import { TimeInput24 } from './kit';
+import { TimeInput24, Toast } from './kit';
 import { DayNav, TextShareSheet } from './WellbeingKit';
 
 function nowHhmm(): string {
@@ -117,6 +117,7 @@ function FuelDayView(props: { date: string; setDate: (d: string) => void; data: 
   const [protein, setProtein] = useState('');
   const [notes, setNotes] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [undoMeal, setUndoMeal] = useState<Meal | null>(null);
 
   const reset = () => { setEditing(null); setTime(nowHhmm()); setFoods(''); setPortion(''); setProtein(''); setNotes(''); };
   const startEdit = (m: Meal) => {
@@ -185,6 +186,18 @@ function FuelDayView(props: { date: string; setDate: (d: string) => void; data: 
         )}
       </div>
 
+      {undoMeal && (
+        <Toast
+          text="Meal deleted"
+          actionLabel="Undo"
+          onAction={async () => {
+            await setMealDeleted(db, undoMeal.id, false);
+            setUndoMeal(null);
+          }}
+          onDone={() => setUndoMeal(null)}
+          testId="meal-delete-toast"
+        />
+      )}
       <WaterCard date={date} water={day?.water ?? null} />
 
       <div className="card" data-testid="fuel-day-meals">
@@ -198,7 +211,7 @@ function FuelDayView(props: { date: string; setDate: (d: string) => void; data: 
                   {m.mealType === 'dinner' && day.veryLateDinners.includes(m) ? <small className="meta"> · after 23:00 — late dinners can hurt sleep</small> : m.mealType === 'dinner' && day.lateDinners.includes(m) ? <small className="meta"> · after 21:00</small> : null}
                 </span>
                 <button type="button" className="btn ghost sm" onClick={() => startEdit(m)} data-testid="meal-edit">Edit</button>
-                <button type="button" className="btn ghost sm" onClick={() => void setMealDeleted(db, m.id, true)} data-testid="meal-delete">Delete</button>
+                <button type="button" className="btn ghost sm" onClick={async () => { await setMealDeleted(db, m.id, true); setUndoMeal(m); }} data-testid="meal-delete">Delete</button>
               </li>
             ))}
           </ul>
@@ -213,6 +226,7 @@ function WaterCard(props: { date: string; water: { amount: number; unit: WaterUn
   const [unit, setUnit] = useState<WaterUnit | null>(null);
   const [mlText, setMlText] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [undoWater, setUndoWater] = useState<{ amount: number; unit: WaterUnit } | null>(null);
   const u: WaterUnit = unit ?? props.water?.unit ?? 'glasses';
   const amount = props.water && props.water.unit === u ? props.water.amount : 0;
   const change = async (next: number) => {
@@ -236,10 +250,28 @@ function WaterCard(props: { date: string; water: { amount: number; unit: WaterUn
         <div className="btn-row">
           <input type="text" inputMode="numeric" className="num" value={mlText} onChange={(e) => setMlText(e.target.value.replace(/[^0-9]/g, ''))} placeholder="250" aria-label="Millilitres" data-testid="water-ml" />
           <button type="button" className="btn primary" onClick={() => { void change(amount + (Number(mlText) || 0)); setMlText(''); }} data-testid="water-add-ml">Add ml</button>
-          <button type="button" className="btn ghost" onClick={() => void change(0)} data-testid="water-clear">Clear</button>
+          <button type="button" className="btn ghost danger-text" onClick={async () => {
+            if (props.water && props.water.amount > 0) {
+              const prev = { amount: props.water.amount, unit: props.water.unit };
+              await change(0);
+              setUndoWater(prev);
+            }
+          }} data-testid="water-clear">Clear water</button>
         </div>
       )}
       {err && <p className="error" role="alert">{err}</p>}
+      {undoWater && (
+        <Toast
+          text="Water cleared"
+          actionLabel="Undo"
+          onAction={async () => {
+            await setWater(db, props.date, undoWater.amount, undoWater.unit);
+            setUndoWater(null);
+          }}
+          onDone={() => setUndoWater(null)}
+          testId="water-clear-toast"
+        />
+      )}
     </div>
   );
 }

@@ -13,15 +13,24 @@ import { buildResetSummary } from '../share/wellbeing';
 import { longDate, shortDate } from '../share/summary';
 import { useDb } from './context';
 import { Share2 } from './icons';
-import { TimeInput24 } from './kit';
+import { TimeInput24, Toast } from './kit';
 import { DayNav, RatingPicker, TextShareSheet } from './WellbeingKit';
 
 type Tab = 'log' | 'week';
 
+function qualityMeta(q: number): { label: string; pill: string } {
+  const labels = ['', 'Poor', 'Fair', 'OK', 'Good', 'Great'];
+  return { label: labels[q] ?? 'OK', pill: q >= 4 ? 'green' : q === 3 ? 'amber' : 'red' };
+}
 function sorenessMeta(s: number): { label: string; color: string; pill: string } {
-  if (s <= 2) return { label: 'low', color: '#86EFAC', pill: 'green' };
-  if (s === 3) return { label: 'moderate', color: '#FCD34D', pill: 'amber' };
-  return { label: 'high', color: '#FCA5A5', pill: 'red' };
+  const labels = ['', 'Fresh', 'Low', 'Moderate', 'High', 'Pain'];
+  if (s <= 2) return { label: labels[s] ?? 'Low', color: '#86EFAC', pill: 'green' };
+  if (s === 3) return { label: 'Moderate', color: '#FCD34D', pill: 'amber' };
+  return { label: labels[s] ?? 'High', color: '#FCA5A5', pill: 'red' };
+}
+function energyMeta(e: number): { label: string; pill: string } {
+  const labels = ['', 'Drained', 'Low', 'OK', 'High', 'Peak'];
+  return { label: labels[e] ?? 'OK', pill: e >= 4 ? 'green' : e === 3 ? 'amber' : 'red' };
 }
 
 function SleepHeroAndChart(props: { date: string; week: RecoveryWeek | undefined; onShare: () => void }) {
@@ -50,22 +59,22 @@ function SleepHeroAndChart(props: { date: string; week: RecoveryWeek | undefined
                   {latestLogged.bedtime} → {latestLogged.wakeTime} · Goal 8h 00m
                 </div>
               </div>
-              <div className="row" style={{ gap: 12 }}>
-                <div>
-                  <div className="v3-eyebrow">Qual</div>
-                  <div className="v3-stat-md" style={{ color: '#A5B4FC', marginTop: 2 }}>{latestLogged.quality}/5</div>
-                </div>
-                <div>
-                  <div className="v3-eyebrow">Ener</div>
-                  <div className="v3-stat-md" style={{ marginTop: 2 }}>{latestLogged.energy}/5</div>
-                </div>
-              </div>
+            </div>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <span className={`v3-pill ${qualityMeta(latestLogged.quality).pill}`} data-testid="quality-clear-badge">
+                Quality: {qualityMeta(latestLogged.quality).label} · {latestLogged.quality}/5
+              </span>
+              {sore && (
+                <span className={`v3-pill ${sore.pill}`} data-testid="soreness-clear-badge">
+                  Soreness: {sore.label} · {latestLogged.soreness}/5
+                </span>
+              )}
+              <span className={`v3-pill ${energyMeta(latestLogged.energy).pill}`} data-testid="energy-clear-badge">
+                Energy: {energyMeta(latestLogged.energy).label} · {latestLogged.energy}/5
+              </span>
             </div>
             {sore && (
               <div className="row" style={{ gap: 8 }}>
-                <span className={`v3-pill ${sore.pill}`} data-testid="soreness-clear-badge">
-                  Soreness {latestLogged.soreness}/5 · {sore.label}
-                </span>
                 {latestLogged.sorenessAreas && latestLogged.sorenessAreas.length > 0 && (
                   <span className="muted" style={{ fontSize: 12 }}>{latestLogged.sorenessAreas.join(', ')}</span>
                 )}
@@ -97,7 +106,7 @@ function SleepHeroAndChart(props: { date: string; week: RecoveryWeek | undefined
               const y = 90 - h;
               const isToday = d === props.date;
               const metGoal = dur >= targetMin;
-              const fill = dur === 0 ? '#1E2330' : metGoal ? '#34D399' : isToday ? '#818CF8' : '#4F5785';
+              const fill = dur === 0 ? '#1E2330' : metGoal ? '#22C55E' : '#818CF8';
               return (
                 <g key={d}>
                   <rect x={x} y={y} width="24" height={h} rx="6" fill={fill} />
@@ -109,7 +118,9 @@ function SleepHeroAndChart(props: { date: string; week: RecoveryWeek | undefined
             })}
           </svg>
           <div className="row" style={{ gap: 12, marginTop: 8, fontSize: 11.5, color: 'var(--v3-text-tertiary)', flexWrap: 'wrap' }} data-testid="sleep-chart-legend">
-            <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#34D399', display: 'inline-block' }} /> ≥8h goal met</span>
+            <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#22C55E', display: 'inline-block' }} /> Hit 8h+ goal</span>
+          <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#818CF8', display: 'inline-block' }} /> Under 8h</span>
+          <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: 'transparent', border: '1.5px solid #F5F7FA', display: 'inline-block' }} /> Last night</span>
             <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#818CF8', display: 'inline-block' }} /> Selected day (&lt;8h)</span>
             <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#4F5785', display: 'inline-block' }} /> Other days (&lt;8h)</span>
           </div>
@@ -172,6 +183,7 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
   const [notes, setNotes] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [undoToast, setUndoToast] = useState<{ id: string } | null>(null);
   const loadedFor = useRef<string | null>(null);
 
   useEffect(() => {
@@ -212,8 +224,8 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
             <TimeInput24 value={wake} onChange={setWake} placeholder="07:00" ariaLabel="Wake time" className="time-input-24" testId="sleep-wake" /></label>
         </div>
         <p className="meta" data-testid="sleep-duration">Time asleep: {dur === null ? '—' : fmtDuration(dur)}</p>
-        <RatingPicker label="Sleep quality" value={quality} onChange={setQuality} testId="sleep-quality" low="poor" high="great" />
-        <RatingPicker label="Soreness" value={soreness} onChange={setSoreness} testId="sleep-soreness" low="none" high="very sore" />
+        <RatingPicker label="Sleep quality" value={quality} onChange={setQuality} testId="sleep-quality" low="1 Poor" high="5 Great" />
+        <RatingPicker label="Soreness" value={soreness} onChange={setSoreness} testId="sleep-soreness" low="1 Fresh" high="5 Pain" />
         <div className="field"><span className="label">Sore areas (optional)</span>
           <div className="chips">
             {[...new Set([...SORENESS_AREA_CHOICES, ...areas])].map((a) => (
@@ -223,16 +235,44 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
           </div>
           <input type="text" value={areaText} onChange={(e) => setAreaText(e.target.value)} placeholder="Other area (optional)" aria-label="Other sore area" data-testid="sore-other" />
         </div>
-        <RatingPicker label="Energy" value={energy} onChange={setEnergy} testId="sleep-energy" low="drained" high="fresh" />
+        <RatingPicker label="Energy" value={energy} onChange={setEnergy} testId="sleep-energy" low="1 Drained" high="5 Peak" />
         <label className="field"><span className="label">Notes (optional)</span>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} data-testid="sleep-notes" /></label>
         {err && <p className="error" role="alert" data-testid="sleep-error">{err}</p>}
         {msg && <p className="meta" role="status" data-testid="sleep-saved">{msg}</p>}
         <div className="btn-row">
-          <button type="button" className="btn primary" onClick={() => void save()} data-testid="sleep-save">{existing ? 'Update sleep' : 'Save sleep'}</button>
-          {existing && <button type="button" className="btn ghost" onClick={() => void setSleepLogDeleted(db, existing.id, true)} data-testid="sleep-delete">Delete</button>}
+          <button type="button" className="btn primary wide" onClick={() => void save()} data-testid="sleep-save">{existing ? 'Update sleep' : 'Save sleep'}</button>
         </div>
+        {existing && (
+          <>
+            <div className="divider" style={{ margin: '12px 0' }} />
+            <button
+              type="button"
+              className="btn ghost danger-text wide"
+              onClick={async () => {
+                const delId = existing.id;
+                await setSleepLogDeleted(db, delId, true);
+                setUndoToast({ id: delId });
+              }}
+              data-testid="sleep-delete"
+            >
+              Delete sleep log
+            </button>
+          </>
+        )}
       </div>
+      {undoToast && (
+        <Toast
+          text="Sleep log deleted"
+          actionLabel="Undo"
+          onAction={async () => {
+            await setSleepLogDeleted(db, undoToast.id, false);
+            setUndoToast(null);
+          }}
+          onDone={() => setUndoToast(null)}
+          testId="sleep-delete-toast"
+        />
+      )}
       <RoutineCard date={date} />
     </>
   );
@@ -246,6 +286,7 @@ function RoutineCard(props: { date: string }) {
   const acts = useLiveQuery(() => workoutTables(db).activities.where('date').equals(date).filter((a) => !a.deletedAt && isRecoveryActivity(a)).toArray(), [db, date], [] as Activity[]);
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const items: RecoveryItem[] = routine ? routineForDay(routine, checkin) : [];
 
@@ -260,12 +301,32 @@ function RoutineCard(props: { date: string }) {
   return (
     <div className="card" data-testid="routine-card">
       <div className="card-head"><span className="overline">Recovery routine</span>
-        <button type="button" className="btn ghost sm" onClick={() => { setDraft((routine ?? []).join('\n')); setEdit(!edit); }} data-testid="routine-edit">{edit ? 'Cancel' : 'Edit list'}</button></div>
+        <button type="button" className="btn ghost sm" onClick={() => {
+          if (edit) {
+            if (draft !== (routine ?? []).join('\n')) { setConfirmCancel(true); return; }
+            setEdit(false);
+          } else {
+            setDraft((routine ?? []).join('\n'));
+            setEdit(true);
+          }
+        }} data-testid="routine-edit">{edit ? 'Cancel' : 'Edit list'}</button></div>
       {edit ? (
         <div className="field">
           <span className="label">One item per line</span>
           <textarea rows={4} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="routine-list" />
-          <button type="button" className="btn secondary" onClick={() => void saveList()} data-testid="routine-save-list">Save list</button>
+          <button type="button" className="btn secondary" onClick={() => void saveList()} data-testid="routine-save-list">Save routine</button>
+          {confirmCancel && (
+            <div className="scrim center" style={{ zIndex: 70 }} data-testid="routine-cancel-prompt">
+              <div className="dialog" role="alertdialog" aria-modal="true" aria-label="Discard routine changes">
+                <h2>Discard changes to routine?</h2>
+                <p>You edited your recovery routine items.</p>
+                <div className="dialog-actions">
+                  <button type="button" className="secondary" onClick={() => setConfirmCancel(false)}>Keep editing</button>
+                  <button type="button" className="danger" onClick={() => { setConfirmCancel(false); setEdit(false); }}>Discard</button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <ul className="list flush" data-testid="routine-items">
