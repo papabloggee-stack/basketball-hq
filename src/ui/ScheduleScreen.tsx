@@ -1,6 +1,6 @@
 import { newId } from '../domain/ids';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { addDays, isoWeekNumber, todayLocal, weekStartOf } from '../domain/dates';
 import { CATEGORY_LABEL, type ShotEntry } from '../domain/types';
 import { STAT_LABEL, clockRange, derivedCompletion, findOverlaps, groupOf, inferWorkoutCategory, kindOf, liftTargetText, minutesToHhmm, orderTree, parseTime24, validateStatValue, type Activity, type ActivityStep, type DrillEntry, type StatField, type Workout, type WorkoutTemplate } from '../domain/workouts';
@@ -14,6 +14,7 @@ import {
   setDrillEntryDeleted, updateActivity, updateDrillEntry, workoutTables,
 } from '../db/repo/workouts';
 import { useDb } from './context';
+import { clearDraft, loadDraft, saveDraft } from './drafts';
 import { Confirm, EmptyState, Sheet, TimeInput24, Toast } from './kit';
 import { NodeSheet } from './WorkoutBuilder';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Minus, Pencil, Plus, Target, Trash2, TriangleAlert, X } from './icons';
@@ -88,11 +89,16 @@ export function AddSheet(props: { date: string; onClose: () => void; go: (r: str
   const db = useDb();
   const templates = useLiveQuery(() => workoutTables(db).templates.orderBy('name').filter((t) => !t.deletedAt).toArray(), [], [] as WorkoutTemplate[]);
   const [pick, setPick] = useState<WorkoutTemplate | null>(null);
-  const [title, setTitle] = useState('');
-  const [time, setTime] = useState('');
-  const [dur, setDur] = useState('');
-  const [steps, setSteps] = useState<ActivityStep[]>([]);
-  const [stepDraft, setStepDraft] = useState('');
+  const savedDraft = loadDraft<{ title: string; time: string; dur: string; steps: ActivityStep[]; stepDraft: string }>('add-activity');
+  const [title, setTitle] = useState(savedDraft?.title ?? '');
+  const [time, setTime] = useState(savedDraft?.time ?? '');
+  const [dur, setDur] = useState(savedDraft?.dur ?? '');
+  const [steps, setSteps] = useState<ActivityStep[]>(savedDraft?.steps ?? []);
+  const [stepDraft, setStepDraft] = useState(savedDraft?.stepDraft ?? '');
+  const addDirty = !!(title.trim() || time.trim() || dur.trim() || steps.length || stepDraft.trim());
+  useEffect(() => {
+    if (addDirty) saveDraft('add-activity', { title, time, dur, steps, stepDraft });
+  }, [addDirty, title, time, dur, steps, stepDraft]);
   const [err, setErr] = useState<string | null>(null);
   const dayActs = useLiveQuery(() => workoutTables(db).activities.where('date').equals(props.date).filter((a) => !a.deletedAt).toArray(), [props.date], [] as Activity[]);
   const parsedTime = parseTime24(time);
@@ -112,12 +118,20 @@ export function AddSheet(props: { date: string; onClose: () => void; go: (r: str
     const allSteps = stepDraft.trim() ? [...steps, { id: newId(), title: stepDraft.trim(), done: false }] : steps;
     try {
       await addActivity(db, { title, typeId: 'custom', date: props.date, plannedStartMin: start, plannedDurationMin: d, steps: allSteps });
+      clearDraft('add-activity');
       props.onClose();
     } catch (e) { setErr(friendlyMessage(e)); }
   };
   if (pick) return <AddToScheduleSheet template={pick} initialDate={props.date} onClose={props.onClose} onDone={() => props.onClose()} />;
   return (
-    <Sheet title={`Add to ${props.date}`} onClose={props.onClose} testId="add-sheet">
+    <Sheet
+      title={`Add to ${props.date}`}
+      onClose={props.onClose}
+      testId="add-sheet"
+      dirty={addDirty}
+      onKeepDraft={() => { saveDraft('add-activity', { title, time, dur, steps, stepDraft }); props.onClose(); }}
+      onDiscard={() => { clearDraft('add-activity'); props.onClose(); }}
+    >
       <h3>Workout</h3>
       {templates.length === 0 && <p className="meta">No workouts yet. <button type="button" className="btn ghost inline" onClick={() => { props.onClose(); props.go('/train/workouts'); }}>Build one in Train</button></p>}
       <ul className="plain">
@@ -156,7 +170,7 @@ export function AddSheet(props: { date: string; onClose: () => void; go: (r: str
             placeholder="e.g. Hamstring stretch, Math review…"
             data-testid="add-activity-step-input"
           />
-          <button type="button" className="btn secondary sm" onClick={pushStep} data-testid="add-activity-step-btn"><Plus size={18} aria-hidden="true" /> Step</button>
+          <button type="button" className="btn secondary sm" onClick={pushStep} data-testid="add-activity-step-btn"><Plus size={18} aria-hidden="true" /> Add step</button>
         </div>
       </div>
       {overlaps.length > 0 && <div className="overlap-note" role="status" data-testid="overlap-warning"><TriangleAlert size={20} aria-hidden="true" /><span>Overlaps {overlaps.map((o) => `${o.title} (${clockRange(o.plannedStartMin!, o.plannedDurationMin!)})`).join(', ')}</span></div>}
@@ -227,7 +241,7 @@ export function ActivityChecklist(props: { activity: Activity }) {
           aria-label={`Add a step to ${props.activity.title}`}
           data-testid="inline-step-input"
         />
-        <button type="button" className="btn secondary sm" onClick={add} data-testid="inline-step-add"><Plus size={18} aria-hidden="true" /> Add</button>
+        <button type="button" className="btn secondary sm" onClick={add} data-testid="inline-step-add"><Plus size={18} aria-hidden="true" /> Add step</button>
       </div>
     </div>
   );
@@ -351,7 +365,7 @@ export function ActivityEditSheet(props: { a: Activity; onClose: () => void; onR
           await updateActivity(db, props.a.id, { title, date, plannedStartMin: parsed.minutes, plannedDurationMin: d, notes, ...(finalSteps !== undefined ? { steps: finalSteps } : {}) });
           props.onClose();
         } catch (e) { setErr(friendlyMessage(e)); }
-      }}>Save</button>
+      }}>Save activity</button>
     </Sheet>
   );
 }
@@ -366,6 +380,7 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
   const live = entries.filter((e) => !e.deletedAt);
   const tree = orderTree(live, (e) => e.id, (e) => e.parentId);
   const [editId, setEditId] = useState<string | null>(null);
+  const [addingDayDrill, setAddingDayDrill] = useState<{ parentId: string | null } | null>(null);
   const [delId, setDelId] = useState<string | null>(null);
   const [shotsFor, setShotsFor] = useState<string | null>(null);
   const [rowMenu, setRowMenu] = useState<string | null>(null);
@@ -427,7 +442,7 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
           );
         })}
       </ol>
-      <button type="button" className="secondary" onClick={() => run(async () => { const n = await addDrillEntry(db, props.workoutId, { name: 'New drill', category: null }); setEditId(n.id); })} data-testid="inst-add">+ Add drill to this day</button>
+      <button type="button" className="secondary" onClick={() => setAddingDayDrill({ parentId: null })} data-testid="inst-add"><Plus size={18} aria-hidden="true" /> Add drill to this day</button>
       {rowMenu && (() => {
         const e = live.find((x) => x.id === rowMenu);
         if (!e) return null;
@@ -449,6 +464,27 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
           </Sheet>
         );
       })()}
+      {addingDayDrill && (
+        <NodeSheet
+          title={addingDayDrill.parentId ? 'Add sub-drill (this day only)' : 'Add drill (this day only)'}
+          mode="create"
+          node={{ name: '', category: 'three', setSize: 10, statFields: [], notes: '', kind: 'shooting', group: 'shooting' }}
+          onClose={() => setAddingDayDrill(null)}
+          onSave={async (p) => {
+            await addDrillEntry(db, props.workoutId, {
+              name: p.name,
+              parentId: addingDayDrill.parentId,
+              category: p.category ?? null,
+              setSize: p.setSize,
+              statFields: p.statFields,
+              kind: p.kind,
+              group: p.group,
+              lift: p.lift,
+              targetMinutes: p.targetMinutes,
+            });
+          }}
+        />
+      )}
       {editing && (
         <NodeSheet title="Edit drill (this day only)" node={{ name: editing.name, category: editing.defaultCategory, setSize: editing.targetAttempts, statFields: editing.statFields, notes: editing.notes, kind: editing.kind, group: editing.group, lift: editing.lift, targetMinutes: editing.targetMinutes }}
           onClose={() => setEditId(null)}
@@ -515,7 +551,7 @@ function ShotRow(props: { r: ShotEntry; label: string; setErr: (s: string | null
       <input inputMode="numeric" aria-label="Makes" value={m} onChange={(e) => setM(e.target.value)} data-testid="shot-makes" />
       <span>/</span>
       <input inputMode="numeric" aria-label="Attempts" value={a} onChange={(e) => setA(e.target.value)} data-testid="shot-attempts" />
-      <button type="button" className="secondary sm" data-testid="shot-save" onClick={async () => { props.setErr(null); try { await updateShot(db, props.r.id, { makes: m, attempts: a }); } catch (e) { props.setErr(friendlyMessage(e)); } }}>Save</button>
+      <button type="button" className="secondary sm" data-testid="shot-save" onClick={async () => { props.setErr(null); try { await updateShot(db, props.r.id, { makes: m, attempts: a }); } catch (e) { props.setErr(friendlyMessage(e)); } }}>Save shots</button>
       <button type="button" className="icon danger-text" aria-label="Delete entry" onClick={props.onDelete}>✕</button>
     </div>
   );

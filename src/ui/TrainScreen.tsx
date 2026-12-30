@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { todayLocal } from '../domain/dates';
 import { CATEGORY_LABEL, SHOT_CATEGORIES, type ShotCategory } from '../domain/types';
 import {
@@ -8,7 +8,7 @@ import {
   type Activity, type Drill, type DrillTypeChoice, type StatField, type WorkoutCategory, type WorkoutTemplate,
 } from '../domain/workouts';
 import { CategoryIcon } from './categoryIcons';
-import { hasDraft } from './drafts';
+import { clearDraft, hasDraft, loadDraft, saveDraft } from './drafts';
 import { workoutDraftKey } from './WorkoutBuilder';
 import { DrillEditor } from './DrillEditor';
 import { friendlyMessage } from '../db/errors';
@@ -17,7 +17,7 @@ import {
   setDrillDeleted, setTemplateDeleted, updateDrill, workoutTables,
 } from '../db/repo/workouts';
 import { useDb } from './context';
-import { EmptyState, Sheet, Toast } from './kit';
+import { DisabledHint, EmptyState, Sheet, Toast } from './kit';
 import { resumeRoute, useTodayActivities, type TodayItem } from './homeData';
 import { ActivityEditSheet, AddSheet, ScheduleScreen } from './ScheduleScreen';
 import { Archive, CalendarPlus, Check, Copy, Ellipsis, Pencil, Play, Plus, Trash2 } from './icons';
@@ -422,7 +422,7 @@ function DrillsTab() {
       <div className="row between">
         <span className="v3-eyebrow">Drills · {visible.length}</span>
         <button type="button" className="btn secondary sm" onClick={() => setCreateOpen(true)} data-testid="drill-new-btn">
-          <Plus size={15} aria-hidden="true" /> New
+          <Plus size={15} aria-hidden="true" /> New drill
         </button>
       </div>
 
@@ -457,7 +457,15 @@ function DrillsTab() {
       </div>
 
       {visible.length === 0 ? (
-        <EmptyState title="No drills match" body="Tap + New to create a shooting, finishing, dribbling, or gym drill." />
+        (drills ?? []).length === 0 ? (
+          <EmptyState title="No drills yet" body="Tap New drill to create a shooting, finishing, dribbling, or gym drill." testId="drills-empty">
+            <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}>New drill</button>
+          </EmptyState>
+        ) : (
+          <EmptyState title="No drills match" body="No drills match your current search or filter." testId="drills-no-match">
+            <button type="button" className="btn secondary" onClick={() => { setSearch(''); setFilter('all'); }}>Clear filters</button>
+          </EmptyState>
+        )
       ) : (
         <div className="col" style={{ gap: 8 }} data-testid="drill-list">
           {visible.map((d) => {
@@ -571,20 +579,45 @@ function DrillsTab() {
   );
 }
 
+interface NewDrillDraft {
+  name: string;
+  kind: DrillTypeChoice;
+  cat: ShotCategory;
+  target: string;
+  sets: string;
+  reps: string;
+  weight: string;
+  statFields: StatField[];
+}
+
 function CreateDrillSheet(props: { onClose: () => void; onCreated: (name: string) => void }) {
   const db = useDb();
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<DrillTypeChoice>('shooting');
-  const [cat, setCat] = useState<ShotCategory>('three');
-  const [target, setTarget] = useState('10');
-  const [sets, setSets] = useState('3');
-  const [reps, setReps] = useState('8');
-  const [weight, setWeight] = useState('');
-  const [statFields, setStatFields] = useState<StatField[]>([]);
+  const initialDraft = loadDraft<NewDrillDraft>('new-drill');
+  const [restored] = useState(!!initialDraft);
+  const [name, setName] = useState(initialDraft?.name ?? '');
+  const [kind, setKind] = useState<DrillTypeChoice>(initialDraft?.kind ?? 'shooting');
+  const [cat, setCat] = useState<ShotCategory>(initialDraft?.cat ?? 'three');
+  const [target, setTarget] = useState(initialDraft?.target ?? '10');
+  const [sets, setSets] = useState(initialDraft?.sets ?? '3');
+  const [reps, setReps] = useState(initialDraft?.reps ?? '8');
+  const [weight, setWeight] = useState(initialDraft?.weight ?? '');
+  const [statFields, setStatFields] = useState<StatField[]>(initialDraft?.statFields ?? []);
   const [err, setErr] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  const dirty = name.trim().length > 0 || weight.trim().length > 0 || statFields.length > 0 || kind !== 'shooting';
+
+  useEffect(() => {
+    if (dirty) {
+      saveDraft<NewDrillDraft>('new-drill', { name, kind, cat, target, sets, reps, weight, statFields });
+    }
+  }, [dirty, name, kind, cat, target, sets, reps, weight, statFields]);
 
   async function submit() {
-    if (!name.trim()) return;
+    if (!name.trim()) {
+      nameRef.current?.focus();
+      return;
+    }
     setErr(null);
     try {
       const drillKind = kind === 'dribbling' ? 'skill' : kind === 'finishing' ? 'shooting' : kind;
@@ -598,6 +631,7 @@ function CreateDrillSheet(props: { onClose: () => void; onCreated: (name: string
         lift: kind === 'lift' ? { sets: Math.max(1, Number(sets) || 3), reps: reps.trim() || '8', weightKg: weight.trim() ? Number(weight) : null } : null,
         statFields: kind === 'dribbling' ? statFields : [],
       });
+      clearDraft('new-drill');
       props.onCreated(name.trim());
     } catch (e) {
       setErr(friendlyMessage(e));
@@ -605,12 +639,26 @@ function CreateDrillSheet(props: { onClose: () => void; onCreated: (name: string
   }
 
   return (
-    <Sheet title="New drill" onClose={props.onClose} testId="drill-create-sheet">
+    <Sheet
+      title="New drill"
+      onClose={props.onClose}
+      testId="drill-create-sheet"
+      dirty={dirty}
+      onKeepDraft={() => {
+        saveDraft<NewDrillDraft>('new-drill', { name, kind, cat, target, sets, reps, weight, statFields });
+        props.onClose();
+      }}
+      onDiscard={() => {
+        clearDraft('new-drill');
+        props.onClose();
+      }}
+    >
       <div className="col" style={{ gap: 12, marginTop: 10 }}>
+        {(restored || dirty) && <span className="pill" style={{ alignSelf: 'flex-start', fontSize: 11.5 }}>{restored ? 'Draft restored' : 'Draft saved'}</span>}
         {err && <div className="banner danger">{err}</div>}
         <label className="field">
           <span>Drill name</span>
-          <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. 5-Spot Catch & Shoot 3s" data-testid="drill-create-name" />
+          <input ref={nameRef} type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. 5-Spot Catch & Shoot 3s" data-testid="drill-create-name" />
         </label>
         <div className="field">
           <span>Drill type</span>
@@ -656,6 +704,7 @@ function CreateDrillSheet(props: { onClose: () => void; onCreated: (name: string
         <button type="button" className="btn primary wide v3-lg" disabled={!name.trim()} onClick={() => void submit()} data-testid="drill-create-submit">
           Save drill
         </button>
+        <DisabledHint reason={!name.trim() ? 'Enter a drill name' : null} onFocusField={() => nameRef.current?.focus()} testId="drill-create-hint" />
       </div>
     </Sheet>
   );
