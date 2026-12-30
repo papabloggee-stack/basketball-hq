@@ -121,8 +121,6 @@ function SleepHeroAndChart(props: { date: string; week: RecoveryWeek | undefined
             <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#22C55E', display: 'inline-block' }} /> Hit 8h+ goal</span>
           <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#818CF8', display: 'inline-block' }} /> Under 8h</span>
           <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: 'transparent', border: '1.5px solid #F5F7FA', display: 'inline-block' }} /> Last night</span>
-            <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#818CF8', display: 'inline-block' }} /> Selected day (&lt;8h)</span>
-            <span className="row" style={{ gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: '#4F5785', display: 'inline-block' }} /> Other days (&lt;8h)</span>
           </div>
         </div>
       )}

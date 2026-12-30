@@ -146,6 +146,7 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await page.getByTestId('make').click();
   await page.getByTestId('make').click();
   await waitSaved(page);
+  await snap(page, '40-v3-06-tracker-ft');
 
   // --- 6. Game Log with Turnover Tags + Pre-Game Checklist + 2-Min Post-Game Check-in ---
   await go(page, '/stats/games/pregame');
@@ -168,6 +169,7 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await page.getByTestId('glog-tag-bad-pass').click();
   await page.getByTestId('glog-tag-bad-pass').click();
   await page.getByTestId('glog-tag-lost-handle').click();
+  await snap(page, '40-v3-07-log-game');
   await page.getByTestId('glog-save-btn').click();
   await waitSaved(page);
 
@@ -207,6 +209,16 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await expect(page.getByTestId('turnover-breakdown-card')).toContainText('Bad pass');
   await snap(page, '40-v3-08-stats-games');
 
+  // Stats > Shooting populated (Finish with Open/Contested splits) + Share with APEX
+  await go(page, '/stats/shooting');
+  await page.getByRole('radio', { name: 'Finish' }).click();
+  await expect(page.getByTestId('fin-split-contested')).toBeVisible();
+  await snap(page, '40-v3-09b-stats-shooting-data');
+  await page.getByRole('button', { name: /Share with APEX/i }).click();
+  await expect(page.getByTestId('share-sheet')).toBeVisible();
+  await snap(page, '40-v3-16-share-apex');
+  await page.getByTestId('share-sheet').getByRole('button', { name: 'Close' }).click();
+
   // --- 7. Physical Testing ---
   await go(page, '/stats/physical');
   await page.getByTestId('physical-log-first-btn').click();
@@ -230,6 +242,10 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await expect(page.getByTestId('soreness-clear-badge')).toContainText('Soreness: Low · 2/5');
   await expect(page.getByTestId('sleep-chart-legend')).toContainText('Hit 8h+ goal');
   await snap(page, '40-v3-14-recovery');
+  await page.getByRole('button', { name: /Share with RESET/i }).first().click();
+  await expect(page.getByTestId('reset-share-sheet')).toBeVisible();
+  await snap(page, '40-v3-14b-share-reset');
+  await page.getByTestId('reset-share-sheet').getByRole('button', { name: 'Close' }).click();
 
   await go(page, '/me/fuel');
   await page.getByTestId('fuel-quick-500').click();
@@ -238,6 +254,10 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await page.getByTestId('meal-save').click();
   await waitSaved(page);
   await snap(page, '40-v3-17-fuel');
+  await page.getByRole('button', { name: /Share with FUEL/i }).first().click();
+  await expect(page.getByTestId('fuel-share-sheet')).toBeVisible();
+  await snap(page, '40-v3-17b-share-fuel');
+  await page.getByTestId('fuel-share-sheet').getByRole('button', { name: 'Close' }).click();
 
   // --- 9. Me Hub & Scouting Profile ---
   await go(page, '/me');
@@ -307,6 +327,7 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await page.getByTestId('add-activity-time').fill('14:00');
   await page.getByTestId('add-activity-save').click();
   await waitSaved(page);
+  await snap(page, '40-v3-03-train-schedule');
   await go(page, '/');
   await expect(page.getByTestId('home-gameday-hero')).toBeVisible();
   await expect(page.getByTestId('home-gameday-checklist')).toContainText('Water bottle and kit packed');

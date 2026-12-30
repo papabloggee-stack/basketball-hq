@@ -568,6 +568,9 @@ button.v3-pill {
   width: 100%;
 }
 .shell.full .toast {
+  bottom: calc(var(--safe-bottom-min) + env(safe-area-inset-bottom, 0px) + 16px);
+}
+.shell.full .tracker .toast {
   top: calc(var(--size-header-h, 52px) + 8px);
   bottom: auto;
 }
