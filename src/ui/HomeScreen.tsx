@@ -19,7 +19,8 @@ import { resumeRoute, useNextActivity, useTodayActivities } from './homeData';
 import { Check, ChevronRight, Pencil, Play, Target } from './icons';
 import { Sheet } from './kit';
 
-const GAME_RE = /\b(game|match|scrimmage|vs\b)/i;
+// Matches real games ("Game vs Dynamo", "League match", "Scrimmage"), not drills like "Game-speed shooting".
+const GAME_RE = /\b(game|match|scrimmage)\b(?![- ]?(speed|like|shots?|situations?|pace|reps?)\b)|\bvs\.?\s/i;
 
 function todayEyebrow(dateStr: string): string {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -67,7 +68,7 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
 
   // Game day detection (FORGE review note #3: Pre-game promoted on game days ONLY, hidden otherwise)
   const scheduledGameToday = (todayItems ?? []).find(
-    (item) => item.activity.typeId === 'sys-act-game' || GAME_RE.test(item.activity.title),
+    (item) => item.activity.typeId === 'sys-act-game' || (item.workout === null && GAME_RE.test(item.activity.title)),
   );
 
   // Main session for Today's Plan Hero
