@@ -996,3 +996,6 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
 .v3-split-bar i.st-high { background: var(--v3-success, #22C55E); }
 .v3-split-bar i.st-mid { background: var(--v3-warning, #F59E0B); }
 .v3-split-bar i.st-low { background: var(--v3-danger, #EF4444); }
+/* §16.1 builder inline drill editor: full width below its row, never wider than the card */
+.tree .card.node.open > div:has(> .inline-editor), .tree .card.node.editing > div:has(> .inline-editor) { flex: 1 0 100%; width: 100%; max-width: 100%; min-width: 0; }
+.tree .card.node .inline-editor { width: 100%; max-width: 100%; min-width: 0; }
