@@ -47,6 +47,9 @@ test('unsaved typed input: sheets prompt on outside tap / X / back and restore k
   await page.getByTestId('glog-min').fill('16');
   await expect(page.getByTestId('glog-save-btn')).toBeEnabled();
   await page.getByTestId('back').click();
+  // L13: Back with typed input asks Keep draft / Keep editing / Discard changes.
+  await expect(page.getByTestId('unsaved-sheet-prompt')).toBeVisible();
+  await page.getByTestId('unsaved-keep-draft').click();
   await go(page, '/stats/games/log');
   await expect(page.getByTestId('glog-opponent')).toHaveValue('Dynamo draft');
   await expect(page.getByText('Draft restored')).toBeVisible();

@@ -8,7 +8,7 @@ test('game result is blank and required; minutes start empty', async ({ page }) 
   await expect(page.getByTestId('glog-min')).toHaveValue('');
   await page.getByTestId('glog-opponent').fill('Dynamo U16');
   await expect(page.getByTestId('glog-save-btn')).toBeDisabled();
-  await expect(page.getByTestId('glog-save-hint')).toContainText('Pick the result');
+  await expect(page.getByTestId('glog-save-hint')).toContainText('Choose W or L');
   await page.getByTestId('glog-result-l').click();
   await expect(page.getByTestId('glog-save-btn')).toBeDisabled();
   await page.getByTestId('glog-min').fill('15');

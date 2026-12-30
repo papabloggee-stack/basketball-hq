@@ -57,7 +57,7 @@ test('Phase 2: reach Recovery and Fuel, log sleep and a meal, share with RESET a
   await expect(page.getByTestId('wellbeing-share-status')).toContainText('Copied');
   const copied = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
   expect(copied).toHaveLength(1);
-  expect(copied[0]).toContain('Routine days with something done: 1 of 7');
+  expect(copied[0]).toContain('Recovery routine: 1/7 days');
   await page.getByTestId('wellbeing-share-send').click();
   expect(await page.evaluate(() => (window as unknown as { __shared: { title: string }[] }).__shared.map((s) => s.title))).toEqual(['Share with RESET']);
   await page.getByTestId('sheet-close').click();
@@ -107,7 +107,7 @@ test('Phase 2: reach Recovery and Fuel, log sleep and a meal, share with RESET a
   await expect(fuelPreview).toContainText('Dinners after 21:00: 1');
   await expect(fuelPreview).toContainText('21:30 Dinner: Pasta with cheese and salad');
   await expect(fuelPreview).toContainText('18 g protein (logged)');
-  await expect(fuelPreview).toContainText('Average: 2 glasses/day');
+  await expect(fuelPreview).toContainText('ml (2 glasses)');
   await page.getByTestId('wellbeing-share-copy').click();
   await expect(page.getByTestId('wellbeing-share-status')).toContainText('Copied');
   const copied2 = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);

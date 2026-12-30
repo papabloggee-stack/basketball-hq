@@ -322,6 +322,24 @@ function ShotTracker(props: TrackerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, category]);
 
+  // The dock grows when the finishing toggles / NOW row appear after the first shot, which can push the active row
+  // under the dock without the spot changing. Re-reveal whenever the scroll area or dock is resized.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root || typeof ResizeObserver === 'undefined') return;
+    const dock = root.parentElement?.querySelector<HTMLElement>('[data-testid="quickbar"]');
+    let t = 0;
+    const ro = new ResizeObserver(() => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => revealActiveSpot(), 80);
+    });
+    ro.observe(root);
+    if (dock) ro.observe(dock);
+    for (const child of Array.from(root.children)) ro.observe(child);
+    return () => { ro.disconnect(); window.clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, category]);
+
   const revealActiveSpot = () => {
     if (!selected) return;
     const root = scrollRef.current;
@@ -728,8 +746,8 @@ function CourtImpl(props: { spots: SpotStat[]; selected: string | null; flash?: 
                 const sn = shortSpotName(s.location);
                 // Left / Right sit above their circles (below would collide with Middle); Middle sits below its circle.
                 // Left / Right sit beside their circles (above collides with the zone bubble); Middle sits below its circle.
-                if (sn === 'Left') return <text x={-(r + 6)} y={4} className="spot-name" textAnchor="end">{sn}</text>;
-                if (sn === 'Right') return <text x={r + 6} y={4} className="spot-name" textAnchor="start">{sn}</text>;
+                if (sn === 'Left') return <text x={-(r + 16)} y={4} className="spot-name" textAnchor="end">{sn}</text>;
+                if (sn === 'Right') return <text x={r + 16} y={4} className="spot-name" textAnchor="start">{sn}</text>;
                 return <text y={r + 15} className="spot-name" textAnchor="middle">{sn}</text>;
               }
               return <text y={r + 14} className="spot-name" textAnchor="middle">{s.location.name}</text>;

@@ -393,9 +393,11 @@ export function WorkoutBuilder(props: { templateId: string; back: () => void }) 
   return (
     <section className={`screen builder${editorOpen ? ' builder-editor-open' : ''}`} aria-label="Workout builder">
       <div className="row between" style={{ alignItems: 'center', marginBottom: 4 }}>
-        <span className="pill" data-testid="builder-draft-chip" style={{ fontSize: 'var(--v3-label-size)' }}>
-          {draftRestored ? 'Draft restored' : hasUnsavedDraft ? 'Draft saved' : 'Library workout'}
-        </span>
+        {hasUnsavedDraft ? (
+          <span className="pill" data-testid="builder-draft-chip" style={{ fontSize: 'var(--v3-label-size)' }}>
+            {draftRestored ? 'Draft restored' : 'Draft saved'}
+          </span>
+        ) : <span />}
         {hasUnsavedDraft && (
           <button type="button" className="btn ghost sm danger-text" onClick={discardDraft} data-testid="builder-discard-draft">
             Discard draft
