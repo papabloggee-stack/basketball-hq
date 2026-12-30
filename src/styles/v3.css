@@ -791,3 +791,11 @@ button.v3-pill {
   min-height: 44px;
   padding: 0 12px;
 }
+
+/* v3.1 Builder inline editor spacing & new-row highlight (SPEC §15.1, AUDIT L2) */
+.builder.builder-editor-open { padding-bottom: 180px; }
+@keyframes v3-row-flash {
+  0% { background: var(--v3-accent-subtle); border-color: var(--v3-accent-border); }
+  100% { background: var(--v3-bg-surface); border-color: var(--v3-border-subtle); }
+}
+.v3-row-highlight { animation: v3-row-flash 1200ms ease-out; }

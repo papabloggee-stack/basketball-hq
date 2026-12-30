@@ -8,6 +8,8 @@ import {
   type Activity, type Drill, type DrillTypeChoice, type StatField, type WorkoutCategory, type WorkoutTemplate,
 } from '../domain/workouts';
 import { CategoryIcon } from './categoryIcons';
+import { hasDraft } from './drafts';
+import { workoutDraftKey } from './WorkoutBuilder';
 import { DrillEditor } from './DrillEditor';
 import { friendlyMessage } from '../db/errors';
 import {
@@ -290,9 +292,12 @@ function WorkoutsTab({ go }: { go: (r: string) => void }) {
                 >
                   <span data-testid="workout-cat" data-category={c}><CategoryIcon category={c} size={18} /></span>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</div>
+                    <div className="row" style={{ gap: 6, minWidth: 0 }}>
+                      <span style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
+                      {hasDraft(workoutDraftKey(t.id)) && <span className="pill" data-testid="workout-draft-badge" style={{ fontSize: 11, padding: '2px 7px', color: 'var(--v3-accent-bright)', borderColor: 'var(--v3-accent-border)', flexShrink: 0 }}>Draft</span>}
+                    </div>
                     <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
-                      {t.nodes.length} drills · ~{estimateMinutes(t.nodes)} min
+                      {t.nodes.length} drills · about {estimateMinutes(t.nodes)} min
                     </div>
                   </div>
                 </button>
