@@ -119,6 +119,8 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
 
   // Home hero shows the icon of the workout it points at; the Today widget shows each workout's icon
   await go(page, '/');
+  await page.waitForTimeout(1500);
+  console.log('DEBUG', await page.getByTestId('home-gameday-hero').count(), await page.getByTestId('home-hero-card').count(), (await page.locator('main').innerText()).slice(0, 300).replace(/\n/g, ' | '));
   await expect(page.getByTestId('home-hero-card')).toContainText('Gym — legs & pull');
   // Schedule (timetable)
   await go(page, `/schedule/${iso(new Date())}`);
