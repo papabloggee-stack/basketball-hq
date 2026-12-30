@@ -41,6 +41,11 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
     return rows.filter((r) => !r.deletedAt);
   }, [db]);
 
+  const preGame = useLiveQuery(async () => {
+    const rows = await v3Tables(db).gameCheckins.where('date').equals(today).toArray();
+    return rows.find((r) => !r.deletedAt && r.kind === 'pre') ?? null;
+  }, [db, today]);
+
   const games = useLiveQuery(async () => {
     const rows = await v3Tables(db).gameLogs.toArray();
     return rows.filter((r) => !r.deletedAt);
@@ -86,17 +91,7 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
           <div className="v3-eyebrow">{todayEyebrow(today)}</div>
           <h1 className="v3-title-lg" style={{ marginTop: 2 }}>Ready, Raman</h1>
         </div>
-        {scheduledGameToday && (
-          <button
-            type="button"
-            className="v3-pill sky"
-            style={{ minHeight: 38, padding: '0 12px', cursor: 'pointer' }}
-            onClick={() => props.go('/stats/games/pregame')}
-            data-testid="home-pregame-pill"
-          >
-            <Target size={15} aria-hidden="true" /> Pre-game
-          </button>
-        )}
+
       </div>
 
       {/* 2. Today's Focus (1-2 Editable Coaching Priorities) */}
@@ -135,83 +130,49 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
         )}
       </div>
 
-      {/* 3. Today's Plan Hero Card */}
-      <div className="v3-card-hero" data-testid="home-hero-card">
-        {activeWorkoutItem && activeWorkoutItem.workout ? (
-          <div className="col" style={{ gap: 12 }}>
-            <div className="row between">
-              <span className="v3-eyebrow ember">
-                Today&apos;s main session{activeWorkoutItem.activity.plannedStartMin != null ? ` · ${minutesToHhmm(activeWorkoutItem.activity.plannedStartMin)}` : ''}
-              </span>
-              {activeWorkoutItem.activity.plannedDurationMin != null && (
-                <span className="v3-pill v3-mono">~{activeWorkoutItem.activity.plannedDurationMin} min</span>
-              )}
-            </div>
-            <div>
-              <h2 className="v3-title-lg">{activeWorkoutItem.activity.title}</h2>
-              <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
-                {activeWorkoutItem.workout.topLevel.length} planned drills · {activeWorkoutItem.workout.doneTop} of {activeWorkoutItem.workout.topLevel.length} completed
+      {/* 3. Today's Plan Hero Card (01 Training Day vs 01b Game Day — SPEC §10.3, R1–R3, R14) */}
+      {scheduledGameToday ? (() => {
+        const defaultGoals = [
+          { label: preGame?.goals?.[0]?.text || 'Personal goals set (3 goals)', done: !!preGame?.goals?.length && preGame.goals.every((g) => g.text.trim().length > 0) },
+          { label: 'RESET dynamic warm-up done', done: (preGame?.warmupDoneIds?.length ?? 0) > 0 },
+          { label: 'Pre-game meal logged, about 2h before', done: (wellness?.mealCount ?? 0) > 0 },
+          { label: 'Water bottle and kit packed', done: !!preGame?.reflection?.trim() || ((wellness?.water?.amount ?? 0) > 0) },
+        ];
+        const readyCount = defaultGoals.filter((g) => g.done).length;
+        return (
+          <div className="v3-card-hero" data-testid="home-gameday-hero" style={{ borderColor: 'var(--v3-game-border)' }}>
+            <div className="col" style={{ gap: 12 }}>
+              <div className="row between">
+                <span className="v3-eyebrow" style={{ color: 'var(--v3-game-text)' }}>
+                  Game day{scheduledGameToday.activity.plannedStartMin != null ? ` · Tip-off ${minutesToHhmm(scheduledGameToday.activity.plannedStartMin)}` : ''}
+                </span>
+                <span className="v3-pill sky v3-mono">{readyCount} of 4 ready</span>
               </div>
-            </div>
-            {activeWorkoutItem.workout.topLevel.length > 0 && (
-              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                {activeWorkoutItem.workout.topLevel.slice(0, 5).map((d) => (
-                  <span key={d.id} className={`v3-pill ${d.completed ? 'green' : ''}`}>
-                    {d.completed && <Check size={12} aria-hidden="true" />}
-                    {d.name}
-                  </span>
+              <div>
+                <h2 className="v3-title-lg">{scheduledGameToday.activity.title}</h2>
+                <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
+                  Pre-game checklist · {readyCount} of 4 items ready
+                </div>
+              </div>
+              <div className="col" style={{ gap: 6 }} data-testid="home-gameday-checklist">
+                {defaultGoals.map((item, idx) => (
+                  <div key={idx} className="row" style={{ gap: 8, fontSize: 13.5, opacity: item.done ? 0.65 : 1 }}>
+                    <span
+                      style={{
+                        width: 18, height: 18, borderRadius: 5, flexShrink: 0,
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        background: item.done ? 'var(--v3-success-subtle)' : 'var(--v3-bg-raised)',
+                        border: `1px solid ${item.done ? 'var(--v3-success)' : 'var(--v3-border-default)'}`,
+                        color: 'var(--v3-success-text)',
+                      }}
+                      aria-hidden="true"
+                    >
+                      {item.done && <Check size={12} />}
+                    </span>
+                    <span>{item.label}</span>
+                  </div>
                 ))}
               </div>
-            )}
-            <button
-              type="button"
-              className="btn primary v3-lg wide"
-              onClick={() => props.go(resumeRoute(activeWorkoutItem.workout!))}
-              data-testid="home-log-session-btn"
-            >
-              <Play size={18} aria-hidden="true" /> {activeWorkoutItem.workout.doneTop > 0 && activeWorkoutItem.workout.doneTop < activeWorkoutItem.workout.topLevel.length ? 'Resume session' : 'Log session'}
-            </button>
-            {scheduledGameToday && (
-              <button
-                type="button"
-                className="btn secondary wide"
-                onClick={() => props.go('/stats/games/pregame')}
-                data-testid="home-hero-pregame-btn"
-              >
-                <Target size={16} aria-hidden="true" /> Open pre-game checklist ({scheduledGameToday.activity.title})
-              </button>
-            )}
-            <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)', paddingTop: 2 }}>
-              <span>
-                {secondaryToday
-                  ? `Next today: ${secondaryToday.activity.title}${secondaryToday.activity.plannedStartMin != null ? ` · ${minutesToHhmm(secondaryToday.activity.plannedStartMin)}` : ''}`
-                  : nextUp && nextUp.date !== today
-                    ? `Next: ${nextUp.title} · ${shortDate(nextUp.date)}`
-                    : 'All planned items visible in Train'}
-              </span>
-              <button
-                type="button"
-                style={{ background: 'transparent', border: 'none', color: 'var(--v3-text-secondary)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', minHeight: 44, padding: '0 6px' }}
-                onClick={() => props.go('/train/schedule')}
-              >
-                Schedule →
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="col" style={{ gap: 12 }}>
-            <span className="v3-eyebrow ember">Today&apos;s plan</span>
-            <div>
-              <h2 className="v3-title-lg">
-                {scheduledGameToday ? scheduledGameToday.activity.title : 'No workout scheduled yet'}
-              </h2>
-              <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
-                {scheduledGameToday
-                  ? 'Game day — review your 3 goals and RESET warm-up before tip-off.'
-                  : 'Start a quick shot set or schedule a workout in Train.'}
-              </div>
-            </div>
-            {scheduledGameToday ? (
               <button
                 type="button"
                 className="btn primary v3-lg wide"
@@ -220,29 +181,108 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
               >
                 <Target size={18} aria-hidden="true" /> Open pre-game checklist
               </button>
-            ) : (
+              <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)', paddingTop: 2 }}>
+                <span>
+                  {activeWorkoutItem
+                    ? `Later today: ${activeWorkoutItem.activity.title}`
+                    : 'Log stats right after the buzzer'}
+                </span>
+                <button
+                  type="button"
+                  style={{ background: 'transparent', border: 'none', color: 'var(--v3-game-text)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', minHeight: 44, padding: '0 6px' }}
+                  onClick={() => props.go('/stats/games/log')}
+                  data-testid="home-gameday-log-game"
+                >
+                  Log game →
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })() : (
+        <div className="v3-card-hero" data-testid="home-hero-card">
+          {activeWorkoutItem && activeWorkoutItem.workout ? (
+            <div className="col" style={{ gap: 12 }}>
+              <div className="row between">
+                <span className="v3-eyebrow ember">
+                  Today&apos;s main session{activeWorkoutItem.activity.plannedStartMin != null ? ` · ${minutesToHhmm(activeWorkoutItem.activity.plannedStartMin)}` : ''}
+                </span>
+                {activeWorkoutItem.activity.plannedDurationMin != null && (
+                  <span className="v3-pill v3-mono">about {activeWorkoutItem.activity.plannedDurationMin} min</span>
+                )}
+              </div>
+              <div>
+                <h2 className="v3-title-lg">{activeWorkoutItem.activity.title}</h2>
+                <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
+                  {activeWorkoutItem.workout.topLevel.length} planned drills · {activeWorkoutItem.workout.doneTop} of {activeWorkoutItem.workout.topLevel.length} completed
+                </div>
+              </div>
+              {activeWorkoutItem.workout.topLevel.length > 0 && (
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  {activeWorkoutItem.workout.topLevel.slice(0, 5).map((d) => (
+                    <span key={d.id} className={`v3-pill ${d.completed ? 'green' : ''}`}>
+                      {d.completed && <Check size={12} aria-hidden="true" />}
+                      {d.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn primary v3-lg wide"
+                onClick={() => props.go(resumeRoute(activeWorkoutItem.workout!))}
+                data-testid="home-log-session-btn"
+              >
+                <Play size={18} aria-hidden="true" /> {activeWorkoutItem.workout.doneTop > 0 && activeWorkoutItem.workout.doneTop < activeWorkoutItem.workout.topLevel.length ? 'Resume session' : 'Start session'}
+              </button>
+              <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)', paddingTop: 2 }}>
+                <span>
+                  {secondaryToday
+                    ? `Later today: ${secondaryToday.activity.title}${secondaryToday.activity.plannedStartMin != null ? ` · ${minutesToHhmm(secondaryToday.activity.plannedStartMin)}` : ''}`
+                    : nextUp && nextUp.date !== today
+                      ? `Next: ${nextUp.title} · ${shortDate(nextUp.date)}`
+                      : 'All planned items visible in Train'}
+                </span>
+                <button
+                  type="button"
+                  style={{ background: 'transparent', border: 'none', color: 'var(--v3-text-secondary)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', minHeight: 44, padding: '0 6px' }}
+                  onClick={() => props.go('/train/schedule')}
+                >
+                  Schedule →
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="col" style={{ gap: 12 }}>
+              <span className="v3-eyebrow ember">Today&apos;s plan</span>
+              <div>
+                <h2 className="v3-title-lg">No session planned today</h2>
+                <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
+                  Rest days count too — or jump straight into a quick shot set.
+                </div>
+              </div>
               <button
                 type="button"
                 className="btn primary v3-lg wide"
                 onClick={() => props.go('/track')}
                 data-testid="home-log-session-btn"
               >
-                <Play size={18} aria-hidden="true" /> Log session
+                <Play size={18} aria-hidden="true" /> Start session
               </button>
-            )}
-            <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
-              <span>{nextUp ? `Next: ${nextUp.title} · ${shortDate(nextUp.date)}` : 'Rest days count too'}</span>
-              <button
-                type="button"
-                style={{ background: 'transparent', border: 'none', color: 'var(--v3-text-secondary)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', minHeight: 44, padding: '0 6px' }}
-                onClick={() => props.go('/train/schedule')}
-              >
-                Schedule →
-              </button>
+              <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
+                <span>{nextUp ? `Next: ${nextUp.title} · ${shortDate(nextUp.date)}` : 'Rest days count too'}</span>
+                <button
+                  type="button"
+                  style={{ background: 'transparent', border: 'none', color: 'var(--v3-text-secondary)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', minHeight: 44, padding: '0 6px' }}
+                  onClick={() => props.go('/train/schedule')}
+                >
+                  Schedule →
+                </button>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* 4. One Rotating Trend Card (Last 5 Games vs Prev 5 Games) */}
       <HomeTrendCard
@@ -273,7 +313,7 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
 
         <button type="button" className="v3-wellness-pill" onClick={() => props.go('/me/fuel')} data-testid="home-fuel-pill">
           <div className="row" style={{ gap: 9 }}>
-            <span className="v3-dot emerald" aria-hidden="true" />
+            <span className="v3-dot" style={{ background: 'var(--v3-fuel)' }} aria-hidden="true" />
             <div>
               <div style={{ fontWeight: 600, fontSize: 14 }} className="v3-mono">
                 {wellness && (wellness.mealCount > 0 || waterText)
