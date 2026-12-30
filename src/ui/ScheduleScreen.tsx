@@ -323,6 +323,7 @@ export function ActivityEditSheet(props: { a: Activity; onClose: () => void; onR
   const [notes, setNotes] = useState(saved?.notes ?? props.a.notes);
   const [steps, setSteps] = useState<ActivityStep[]>(saved?.steps ?? props.a.steps ?? []);
   const [stepDraft, setStepDraft] = useState(saved?.stepDraft ?? '');
+  const [effort, setEffort] = useState(props.a.effort ? String(props.a.effort) : '');
   const origTime = props.a.plannedStartMin !== null ? minutesToHhmm(props.a.plannedStartMin) : '';
   const changed = title !== props.a.title || date !== props.a.date || time !== origTime || dur !== (props.a.plannedDurationMin?.toString() ?? '')
     || notes !== props.a.notes || stepDraft.trim() !== '' || JSON.stringify(steps) !== JSON.stringify(props.a.steps ?? []);
@@ -355,6 +356,11 @@ export function ActivityEditSheet(props: { a: Activity; onClose: () => void; onR
         <label className="field"><span>Minutes</span><input inputMode="numeric" value={dur} onChange={(e) => setDur(e.target.value)} data-testid="act-dur" /></label>
       </div>
       <label className="field"><span>Notes</span><input value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="act-notes" /></label>
+      <label className="field"><span>Effort 1–10 (optional)</span>
+        <select value={effort} onChange={(e) => setEffort(e.target.value)} data-testid="act-effort">
+          <option value="">Not logged</option>
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select></label>
       {!props.a.workoutId && (
         <div className="field">
           <span>Steps / checklist</span>
@@ -383,7 +389,7 @@ export function ActivityEditSheet(props: { a: Activity; onClose: () => void; onR
         if (dur.trim() && (!/^\d+$/.test(dur.trim()) || d! < 1 || d! > 1440)) { setErr('Duration must be 1–1440 minutes.'); return; }
         const finalSteps = !props.a.workoutId ? (stepDraft.trim() ? [...steps, { id: newId(), title: stepDraft.trim(), done: false }] : steps) : undefined;
         try {
-          await updateActivity(db, props.a.id, { title, date, plannedStartMin: parsed.minutes, plannedDurationMin: d, notes, ...(finalSteps !== undefined ? { steps: finalSteps } : {}) });
+          await updateActivity(db, props.a.id, { title, date, plannedStartMin: parsed.minutes, plannedDurationMin: d, notes, effort: effort ? Number(effort) : null, ...(finalSteps !== undefined ? { steps: finalSteps } : {}) });
           clearDraft(draftKey);
           props.onClose();
         } catch (e) { setErr(friendlyMessage(e)); }

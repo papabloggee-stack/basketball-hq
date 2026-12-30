@@ -6,7 +6,9 @@ import { fmtDuration } from '../domain/recovery';
 import { MEAL_TYPES, MEAL_TYPE_LABEL, type Meal, type MealType, type WaterUnit } from '../domain/wellbeing';
 import type { Activity } from '../domain/workouts';
 import { friendlyMessage } from '../db/errors';
-import { addMeal, setMealDeleted, setWater, updateMeal, wellbeingTables } from '../db/repo/wellbeing';
+import { addMeal, setMealDeleted, setWater, updateMeal, wellbeingTables, getBodyWeights, saveBodyWeight, deleteBodyWeight } from '../db/repo/wellbeing';
+import type { BodyWeightLog } from '../domain/phase2';
+import type { SleepLog } from '../domain/wellbeing';
 import { workoutTables } from '../db/repo/workouts';
 import { buildFuelSummary } from '../share/wellbeing';
 import { shortDate } from '../share/summary';
@@ -35,7 +37,7 @@ export function FuelScreen() {
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'on' : ''} onClick={() => setTab('week')} data-testid="fuel-tab-week">Week</button>
       </div>
       {tab === 'day' ? <FuelDayView date={date} setDate={setDate} data={data} /> : <FuelWeekView date={date} setDate={setDate} week={week} onShare={() => setShare(true)} />}
-      {share && week && <TextShareSheet title="Share with FUEL" coach="FUEL" text={buildFuelSummary(week)} onClose={() => setShare(false)} testId="fuel-share-sheet" />}
+      {share && week && <TextShareSheet title="Share with FUEL" coach="FUEL" text={buildFuelSummary(week, { meals: data?.meals, water: data?.water, sleepLogs: data?.sleepLogs, activities: data?.activities, weights: data?.weights })} onClose={() => setShare(false)} testId="fuel-share-sheet" />}
     </section>
   );
 }
@@ -44,10 +46,11 @@ function useFuelData() {
   const db = useDb();
   return useLiveQuery(async () => {
     const tb = wellbeingTables(db);
-    const [meals, water, workouts, activities] = await Promise.all([
+    const [meals, water, workouts, activities, sleepLogs, weights] = await Promise.all([
       tb.meals.toArray(), tb.waterLogs.toArray(), workoutTables(db).workouts.toArray(), workoutTables(db).activities.toArray() as Promise<Activity[]>,
+      tb.sleepLogs.toArray() as Promise<SleepLog[]>, getBodyWeights(db),
     ]);
-    return { meals, water, workouts, activities };
+    return { meals, water, workouts, activities, sleepLogs, weights };
   }, [db]);
 }
 
@@ -217,7 +220,41 @@ function FuelDayView(props: { date: string; setDate: (d: string) => void; data: 
           </ul>
         )}
       </div>
+      <WeightCard date={date} />
     </>
+  );
+}
+
+function WeightCard(props: { date: string }) {
+  const db = useDb();
+  const weights = useLiveQuery(() => getBodyWeights(db), [db], [] as BodyWeightLog[]);
+  const live = weights.filter((w) => !w.deletedAt).sort((a, b) => a.date.localeCompare(b.date));
+  const today = live.find((w) => w.date === props.date);
+  const [kg, setKg] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <div className="card" data-testid="weight-card">
+      <div className="card-head"><span className="overline">Body weight (morning, kg)</span>{today && <span className="chip">{today.kg} kg logged</span>}</div>
+      <p className="meta">Log it twice a week, in the morning. Trend target: gain 0.25–0.5 kg per week.</p>
+      <div className="row" style={{ gap: 8 }}>
+        <input type="number" inputMode="decimal" step="0.1" value={kg} onChange={(e) => setKg(e.target.value)} placeholder={today ? String(today.kg) : 'e.g. 72.4'} aria-label="Body weight in kg" data-testid="weight-input" style={{ flex: 1 }} />
+        <button type="button" className="btn secondary" data-testid="weight-save" disabled={!kg.trim()} onClick={async () => {
+          setErr(null); setMsg(null);
+          try { await saveBodyWeight(db, props.date, Number(kg.replace(',', '.'))); setKg(''); setMsg('Weight saved.'); } catch (e) { setErr(friendlyMessage(e)); }
+        }}>Save weight</button>
+      </div>
+      {err && <p className="error" role="alert" data-testid="weight-error">{err}</p>}
+      {msg && <p className="meta" role="status">{msg}</p>}
+      {live.length > 0 && (
+        <ul className="list flush" data-testid="weight-list">
+          {live.slice(-6).reverse().map((w) => (
+            <li key={w.id} className="row between"><span>{shortDate(w.date)}: {w.kg} kg</span>
+              <button type="button" className="btn ghost sm danger-text" onClick={() => void deleteBodyWeight(db, w.id)} aria-label={`Delete weight log ${shortDate(w.date)}`}>Delete</button></li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

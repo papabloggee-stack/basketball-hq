@@ -226,6 +226,8 @@ export interface Activity extends BaseRecord {
   rescheduledFromDate: LocalDate | null;
   /** Optional checklist steps for non-workout activities (stretch list, morning routine, study tasks). Additive only. */
   steps?: ActivityStep[];
+  /** Optional session effort 1–10 (RESET/FUEL review item A). Additive only. */
+  effort?: number | null;
 }
 
 /** Order nodes as a tree: parents by sortOrder, each followed by its children. */

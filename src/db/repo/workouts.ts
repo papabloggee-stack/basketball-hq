@@ -344,7 +344,7 @@ function sanitizeSteps(steps: ActivityStep[] | undefined): ActivityStep[] | unde
   return clean;
 }
 
-export function updateActivity(db: BhqDb, id: string, patch: Partial<Pick<Activity, 'title' | 'date' | 'plannedStartMin' | 'plannedDurationMin' | 'notes' | 'steps'>>, tracker = saveTracker): Promise<Activity> {
+export function updateActivity(db: BhqDb, id: string, patch: Partial<Pick<Activity, 'title' | 'date' | 'plannedStartMin' | 'plannedDurationMin' | 'notes' | 'steps' | 'effort'>>, tracker = saveTracker): Promise<Activity> {
   const tb = t(db);
   return tracker.track(db.transaction('rw', [tb.activities, tb.workouts, db.shotEntries, db.liftSets], async () => {
     const cur = await tb.activities.get(id);

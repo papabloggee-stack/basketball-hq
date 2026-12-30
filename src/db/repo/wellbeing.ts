@@ -59,6 +59,10 @@ export interface SleepInput {
   sorenessAreas?: string[];
   energy: number;
   notes?: string;
+  painFlag?: boolean;
+  painArea?: string;
+  nap?: boolean;
+  napMin?: number | null;
 }
 
 /** Save the night that ended on `date` (one live log per date; saving again updates it). */
@@ -79,6 +83,10 @@ export function saveSleepLog(db: BhqDb, input: SleepInput, tracker = saveTracker
       energy: checkRating(input.energy, 'Energy'),
       sorenessAreas: areas,
       notes: cleanText(input.notes, 500, 'Notes') ?? '',
+      painFlag: !!input.painFlag,
+      painArea: input.painFlag ? (cleanText(input.painArea, 60, 'Pain area') ?? '') : '',
+      nap: !!input.nap,
+      napMin: input.nap && typeof input.napMin === 'number' && Number.isFinite(input.napMin) ? Math.max(0, Math.min(600, Math.round(input.napMin))) : null,
     };
     const existing = (await tb.sleepLogs.where('date').equals(input.date).toArray()).find((s) => !s.deletedAt);
     const row: SleepLog = existing ? { ...existing, ...fields, updatedAt: nowIso() } : { ...base(), ...fields };
@@ -226,5 +234,53 @@ export function setWater(db: BhqDb, date: string, amount: number, unit: WaterUni
     const row: WaterLog = existing ? { ...existing, amount, unit, updatedAt: nowIso() } : { ...base(), date, amount, unit };
     await tb.waterLogs.put(row);
     return row;
+  }));
+}
+
+// ---------------- RESET/FUEL review: targets + body weight (settings key/value, additive) ----------------
+import { BODY_WEIGHT_KEY, PROPOSED_SLEEP_TARGETS, SLEEP_TARGETS_KEY, type BodyWeightLog, type SleepTargets } from '../../domain/phase2';
+
+const validHhmm = (s: unknown): s is string => typeof s === 'string' && hhmmToMinutes(s) !== null;
+
+/** Saved targets, or null when he has not set his own (then the proposed defaults apply). */
+export async function getSleepTargets(db: BhqDb): Promise<SleepTargets | null> {
+  const v = (await db.settings.get(SLEEP_TARGETS_KEY))?.value as Partial<SleepTargets> | undefined;
+  if (!v || typeof v !== 'object') return null;
+  const d = PROPOSED_SLEEP_TARGETS;
+  return {
+    schoolLightsOut: validHhmm(v.schoolLightsOut) ? v.schoolLightsOut : d.schoolLightsOut,
+    schoolWake: validHhmm(v.schoolWake) ? v.schoolWake : d.schoolWake,
+    weekendLightsOut: validHhmm(v.weekendLightsOut) ? v.weekendLightsOut : d.weekendLightsOut,
+    weekendWake: validHhmm(v.weekendWake) ? v.weekendWake : d.weekendWake,
+  };
+}
+
+export function setSleepTargets(db: BhqDb, t: SleepTargets, tracker = saveTracker): Promise<void> {
+  for (const [k, v] of Object.entries(t)) if (!validHhmm(v)) return Promise.reject(new ValidationError(`Enter ${k} in 24-hour format, e.g. 22:30.`));
+  return tracker.track(db.settings.put({ key: SLEEP_TARGETS_KEY, value: { ...t } }).then(() => undefined));
+}
+
+export async function getBodyWeights(db: BhqDb): Promise<BodyWeightLog[]> {
+  const v = (await db.settings.get(BODY_WEIGHT_KEY))?.value;
+  return Array.isArray(v) ? (v as BodyWeightLog[]).filter((x) => x && typeof x.kg === 'number' && typeof x.date === 'string') : [];
+}
+
+/** One morning weight per date: saving the same date again replaces that date's value. */
+export function saveBodyWeight(db: BhqDb, date: string, kg: number, tracker = saveTracker): Promise<BodyWeightLog[]> {
+  checkDate(date);
+  if (!Number.isFinite(kg) || kg < 25 || kg > 200) return Promise.reject(new ValidationError('Enter body weight in kg (25–200).'));
+  return tracker.track(db.transaction('rw', db.settings, async () => {
+    const cur = await getBodyWeights(db);
+    const next = [...cur.filter((x) => x.date !== date), { id: newId(), date, kg: Math.round(kg * 10) / 10, createdAt: nowIso(), deletedAt: null }]
+      .sort((a, b) => a.date.localeCompare(b.date));
+    await db.settings.put({ key: BODY_WEIGHT_KEY, value: next });
+    return next;
+  }));
+}
+
+export function deleteBodyWeight(db: BhqDb, id: string, tracker = saveTracker): Promise<void> {
+  return tracker.track(db.transaction('rw', db.settings, async () => {
+    const cur = await getBodyWeights(db);
+    await db.settings.put({ key: BODY_WEIGHT_KEY, value: cur.filter((x) => x.id !== id) });
   }));
 }

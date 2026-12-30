@@ -22,6 +22,12 @@ export interface SleepLog extends BaseRecord {
   sorenessAreas?: string[];
   energy: Rating5;
   notes?: string;
+  /** Optional: pain (not just soreness) that night, with body area. Additive only. */
+  painFlag?: boolean;
+  painArea?: string;
+  /** Optional nap that day, with minutes. Additive only. */
+  nap?: boolean;
+  napMin?: number | null;
 }
 
 export interface RecoveryItem {
@@ -70,5 +76,5 @@ export interface WaterLog extends BaseRecord {
 
 /** Settings keys (settings table is key/value, so no schema change). */
 export const RECOVERY_ROUTINE_KEY = 'recoveryRoutine';
-export const DEFAULT_RECOVERY_ROUTINE = ['Stretch', 'Mobility'];
+export const DEFAULT_RECOVERY_ROUTINE = ['Stretch', 'Mobility', 'Phone off 30+ min before lights out'];
 export const SORENESS_AREA_CHOICES = ['Neck', 'Shoulders', 'Back', 'Hips', 'Quads', 'Hamstrings', 'Calves', 'Knees', 'Ankles', 'Feet'];

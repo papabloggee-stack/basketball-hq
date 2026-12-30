@@ -7,7 +7,10 @@ import { minutesToHhmm, type Activity } from '../domain/workouts';
 import { friendlyMessage } from '../db/errors';
 import {
   getRecoveryRoutine, routineForDay, saveRecoveryCheckin, saveSleepLog, setRecoveryRoutine, setSleepLogDeleted, wellbeingTables,
+  getSleepTargets, setSleepTargets,
 } from '../db/repo/wellbeing';
+import { PROPOSED_SLEEP_TARGETS, type SleepTargets } from '../domain/phase2';
+import type { Meal } from '../domain/wellbeing';
 import { setActivityStatus, toggleActivityStep, workoutTables } from '../db/repo/workouts';
 import { buildResetSummary } from '../share/wellbeing';
 import { longDate, shortDate } from '../share/summary';
@@ -135,6 +138,7 @@ export function RecoveryScreen() {
   const [date, setDate] = useState(todayLocal());
   const [share, setShare] = useState(false);
   const week = useRecoveryWeek(date);
+  const data = useRecoveryData();
   return (
     <section className="screen" aria-label="Recovery" data-testid="recovery-screen">
       <SleepHeroAndChart date={date} week={week} onShare={() => setShare(true)} />
@@ -143,7 +147,7 @@ export function RecoveryScreen() {
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'on' : ''} onClick={() => setTab('week')} data-testid="recovery-tab-week">Week</button>
       </div>
       {tab === 'log' ? <RecoveryLog date={date} setDate={setDate} /> : <RecoveryWeekView date={date} setDate={setDate} week={week} onShare={() => setShare(true)} />}
-      {share && week && <TextShareSheet title="Share with RESET" coach="RESET" text={buildResetSummary(week)} onClose={() => setShare(false)} testId="reset-share-sheet" />}
+      {share && week && <TextShareSheet title="Share with RESET" coach="RESET" text={buildResetSummary(week, { meals: data?.meals, checkins: data?.checkins, activities: data?.activities, targets: data?.targets })} onClose={() => setShare(false)} testId="reset-share-sheet" />}
     </section>
   );
 }
@@ -152,13 +156,15 @@ export function useRecoveryData() {
   const db = useDb();
   return useLiveQuery(async () => {
     const tb = wellbeingTables(db);
-    const [sleepLogs, checkins, activities, workouts] = await Promise.all([
+    const [sleepLogs, checkins, activities, workouts, meals, targets] = await Promise.all([
       tb.sleepLogs.toArray(),
       tb.recoveryCheckins.toArray(),
       workoutTables(db).activities.toArray(),
       workoutTables(db).workouts.toArray(),
+      tb.meals.toArray() as Promise<Meal[]>,
+      getSleepTargets(db),
     ]);
-    return { sleepLogs, checkins, activities, workouts };
+    return { sleepLogs, checkins, activities, workouts, meals, targets };
   }, [db]);
 }
 
@@ -179,6 +185,10 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
   const [areas, setAreas] = useState<string[]>([]);
   const [areaText, setAreaText] = useState('');
   const [notes, setNotes] = useState('');
+  const [pain, setPain] = useState(false);
+  const [painArea, setPainArea] = useState('');
+  const [nap, setNap] = useState(false);
+  const [napMin, setNapMin] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [undoToast, setUndoToast] = useState<{ id: string } | null>(null);
@@ -194,6 +204,10 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
     setEnergy(existing?.energy ?? 0);
     setAreas(existing?.sorenessAreas ?? []);
     setNotes(existing?.notes ?? '');
+    setPain(!!existing?.painFlag);
+    setPainArea(existing?.painArea ?? '');
+    setNap(!!existing?.nap);
+    setNapMin(existing?.napMin ? String(existing.napMin) : '');
     setErr(null); setMsg(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing, date]);
@@ -204,7 +218,7 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
     setErr(null); setMsg(null);
     try {
       const extra = areaText.split(',').map((s) => s.trim()).filter(Boolean);
-      await saveSleepLog(db, { date, bedtime, wakeTime: wake, quality, soreness, energy, sorenessAreas: [...areas, ...extra], notes });
+      await saveSleepLog(db, { date, bedtime, wakeTime: wake, quality, soreness, energy, sorenessAreas: [...areas, ...extra], notes, painFlag: pain, painArea, nap, napMin: napMin.trim() ? Number(napMin) : null });
       setAreaText('');
       setMsg('Sleep saved.');
     } catch (e) { setErr(friendlyMessage(e)); }
@@ -216,8 +230,8 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
       <div className="card" data-testid="sleep-form">
         <div className="card-head"><span className="overline">Sleep</span>{existing && <span className="chip">Logged</span>}</div>
         <div className="row2">
-          <label className="field"><span className="label">Bedtime (24h)</span>
-            <TimeInput24 value={bedtime} onChange={setBedtime} placeholder="23:15" ariaLabel="Bedtime" className="time-input-24" testId="sleep-bedtime" /></label>
+          <label className="field"><span className="label">Lights out (24h)</span>
+            <TimeInput24 value={bedtime} onChange={setBedtime} placeholder="23:15" ariaLabel="Lights out" className="time-input-24" testId="sleep-bedtime" /></label>
           <label className="field"><span className="label">Wake time (24h)</span>
             <TimeInput24 value={wake} onChange={setWake} placeholder="07:00" ariaLabel="Wake time" className="time-input-24" testId="sleep-wake" /></label>
         </div>
@@ -234,6 +248,22 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
           <input type="text" value={areaText} onChange={(e) => setAreaText(e.target.value)} placeholder="Other area (optional)" aria-label="Other sore area" data-testid="sore-other" />
         </div>
         <RatingPicker label="Energy" value={energy} onChange={setEnergy} testId="sleep-energy" low="1 Drained" high="5 Peak" />
+        <div className="field" data-testid="pain-field">
+          <span className="label">Pain (not just soreness)?</span>
+          <div className="seg" role="radiogroup" aria-label="Pain, not just soreness">
+            <button type="button" role="radio" aria-checked={!pain} className={!pain ? 'on' : ''} onClick={() => setPain(false)} data-testid="pain-no">No</button>
+            <button type="button" role="radio" aria-checked={pain} className={pain ? 'on' : ''} onClick={() => setPain(true)} data-testid="pain-yes">Yes</button>
+          </div>
+          {pain && <input type="text" value={painArea} onChange={(e) => setPainArea(e.target.value)} placeholder="Body area, e.g. left knee" aria-label="Pain body area" data-testid="pain-area" />}
+        </div>
+        <div className="field" data-testid="nap-field">
+          <span className="label">Nap today? (optional)</span>
+          <div className="seg" role="radiogroup" aria-label="Nap today">
+            <button type="button" role="radio" aria-checked={!nap} className={!nap ? 'on' : ''} onClick={() => setNap(false)} data-testid="nap-no">No</button>
+            <button type="button" role="radio" aria-checked={nap} className={nap ? 'on' : ''} onClick={() => setNap(true)} data-testid="nap-yes">Yes</button>
+          </div>
+          {nap && <input type="number" inputMode="numeric" value={napMin} onChange={(e) => setNapMin(e.target.value)} placeholder="Nap minutes" aria-label="Nap minutes" data-testid="nap-min" />}
+        </div>
         <label className="field"><span className="label">Notes (optional)</span>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} data-testid="sleep-notes" /></label>
         {err && <p className="error" role="alert" data-testid="sleep-error">{err}</p>}
@@ -272,7 +302,40 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
         />
       )}
       <RoutineCard date={date} />
+      <TargetsCard />
     </>
+  );
+}
+
+function TargetsCard() {
+  const db = useDb();
+  const saved = useLiveQuery(() => getSleepTargets(db), [db], undefined as SleepTargets | null | undefined);
+  const [t, setT] = useState<SleepTargets>(PROPOSED_SLEEP_TARGETS);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const loaded = useRef(false);
+  useEffect(() => {
+    if (saved === undefined || loaded.current) return;
+    loaded.current = true;
+    setT(saved ?? PROPOSED_SLEEP_TARGETS);
+  }, [saved]);
+  const field = (key: keyof SleepTargets, label: string) => (
+    <label className="field"><span className="label">{label}</span>
+      <TimeInput24 value={t[key]} onChange={(v) => setT({ ...t, [key]: v })} placeholder={PROPOSED_SLEEP_TARGETS[key]} ariaLabel={label} className="time-input-24" testId={`target-${key}`} /></label>
+  );
+  return (
+    <div className="card" data-testid="targets-card">
+      <div className="card-head"><span className="overline">Lights out &amp; wake targets</span></div>
+      {saved === null && <p className="meta" data-testid="targets-proposed">Proposed defaults, not confirmed yet. Edit them if your targets are different.</p>}
+      <div className="row2">{field('schoolLightsOut', 'School nights: lights out')}{field('schoolWake', 'School days: wake')}</div>
+      <div className="row2">{field('weekendLightsOut', 'Weekends: lights out')}{field('weekendWake', 'Weekends: wake')}</div>
+      {err && <p className="error" role="alert">{err}</p>}
+      {msg && <p className="meta" role="status" data-testid="targets-saved">{msg}</p>}
+      <button type="button" className="btn secondary wide" data-testid="targets-save" onClick={async () => {
+        setErr(null); setMsg(null);
+        try { await setSleepTargets(db, t); setMsg('Targets saved.'); } catch (e) { setErr(friendlyMessage(e)); }
+      }}>Save targets</button>
+    </div>
   );
 }
 
