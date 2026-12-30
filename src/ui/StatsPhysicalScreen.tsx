@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { clearDraft, loadDraft, saveDraft } from './drafts';
 import { todayLocal } from '../domain/dates';
 import { shortDate } from '../share/summary';
 import { APEX_VERTICAL_GAIN_CM, APEX_WEIGHT_GOAL_KG, type PhysicalTest } from '../domain/games';
@@ -157,16 +158,25 @@ export function StatsPhysicalScreen() {
 
 function LogPhysicalSheet(props: { initial?: PhysicalTest | null; onClose: () => void; onSaved: () => void }) {
   const db = useDb();
-  const [date, setDate] = useState(todayLocal());
-  const [weight, setWeight] = useState(props.initial?.weightKg?.toString() ?? '');
-  const [vertical, setVertical] = useState(props.initial?.verticalCm?.toString() ?? '');
-  const [height, setHeight] = useState(props.initial?.heightCm?.toString() ?? '');
-  const [wingspan, setWingspan] = useState(props.initial?.wingspanCm?.toString() ?? '');
-  const [reach, setReach] = useState(props.initial?.standingReachCm?.toString() ?? '');
-  const [sprint, setSprint] = useState(props.initial?.sprint20mSec?.toString() ?? '');
-  const [agility, setAgility] = useState(props.initial?.agilitySec?.toString() ?? '');
+  const saved = useState(() => loadDraft<Record<string, string>>('physical-test'))[0];
+  const [restored] = useState(!!saved);
+  const [date, setDate] = useState(saved?.date ?? todayLocal());
+  const [weight, setWeight] = useState(saved?.weight ?? props.initial?.weightKg?.toString() ?? '');
+  const [vertical, setVertical] = useState(saved?.vertical ?? props.initial?.verticalCm?.toString() ?? '');
+  const [height, setHeight] = useState(saved?.height ?? props.initial?.heightCm?.toString() ?? '');
+  const [wingspan, setWingspan] = useState(saved?.wingspan ?? props.initial?.wingspanCm?.toString() ?? '');
+  const [reach, setReach] = useState(saved?.reach ?? props.initial?.standingReachCm?.toString() ?? '');
+  const [sprint, setSprint] = useState(saved?.sprint ?? props.initial?.sprint20mSec?.toString() ?? '');
+  const [agility, setAgility] = useState(saved?.agility ?? props.initial?.agilitySec?.toString() ?? '');
 
   const num = (s: string) => (s.trim() ? Number(s) : null);
+  const dirty = !!(weight.trim() || vertical.trim() || height.trim() || wingspan.trim() || reach.trim() || sprint.trim() || agility.trim()) &&
+    (restored || [weight, vertical, height, wingspan, reach, sprint, agility].some((v, i) => v !== ([props.initial?.weightKg, props.initial?.verticalCm, props.initial?.heightCm, props.initial?.wingspanCm, props.initial?.standingReachCm, props.initial?.sprint20mSec, props.initial?.agilitySec][i]?.toString() ?? '')));
+  const snap = () => ({ date, weight, vertical, height, wingspan, reach, sprint, agility });
+  useEffect(() => {
+    if (dirty) saveDraft('physical-test', snap());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, date, weight, vertical, height, wingspan, reach, sprint, agility]);
 
   async function submit() {
     await savePhysicalTest(db, {
@@ -179,11 +189,20 @@ function LogPhysicalSheet(props: { initial?: PhysicalTest | null; onClose: () =>
       sprint20mSec: num(sprint),
       agilitySec: num(agility),
     });
+    clearDraft('physical-test');
     props.onSaved();
   }
 
   return (
-    <Sheet title="Log monthly test" onClose={props.onClose} testId="physical-log-sheet">
+    <Sheet
+      title="Log monthly test"
+      onClose={props.onClose}
+      testId="physical-log-sheet"
+      dirty={dirty}
+      onKeepDraft={() => { saveDraft('physical-test', snap()); props.onClose(); }}
+      onDiscard={() => { clearDraft('physical-test'); props.onClose(); }}
+    >
+      {(restored || dirty) && <span className="pill" style={{ alignSelf: 'flex-start', fontSize: 11.5 }}>{restored ? 'Draft restored' : 'Draft saved'}</span>}
       <div className="col" style={{ gap: 10, marginTop: 10 }}>
         <label className="field"><span>Date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <div className="grid-2" style={{ gap: 8 }}>

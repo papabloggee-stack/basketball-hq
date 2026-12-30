@@ -10,7 +10,7 @@ import {
 import { CategoryIcon } from './categoryIcons';
 import { clearDraft, hasDraft, loadDraft, saveDraft } from './drafts';
 import { workoutDraftKey } from './WorkoutBuilder';
-import { DrillEditor } from './DrillEditor';
+import { DrillEditor, type EditableDrill } from './DrillEditor';
 import { friendlyMessage } from '../db/errors';
 import {
   addDrill, createTemplate, duplicateTemplate, setActivityDeleted, setActivityStatus,
@@ -242,8 +242,14 @@ function WorkoutsTab({ go }: { go: (r: string) => void }) {
   const templates = useLiveQuery(async () => (await workoutTables(db).templates.toArray()).filter((t) => !t.deletedAt), [db]);
   const [catFilter, setCatFilter] = useState<'all' | WorkoutCategory>('all');
   const [newOpen, setNewOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [cat, setCat] = useState<WorkoutCategory>('shooting');
+  const savedNew = useState(() => loadDraft<{ name: string; cat: WorkoutCategory }>('new-workout'))[0];
+  const [newRestored] = useState(!!savedNew);
+  const [name, setName] = useState(savedNew?.name ?? '');
+  const [cat, setCat] = useState<WorkoutCategory>(savedNew?.cat ?? 'shooting');
+  const newDirty = !!name.trim() || cat !== 'shooting';
+  useEffect(() => {
+    if (newOpen && newDirty) saveDraft('new-workout', { name, cat });
+  }, [newOpen, newDirty, name, cat]);
   const [scheduleTpl, setScheduleTpl] = useState<WorkoutTemplate | null>(null);
   const [menuTpl, setMenuTpl] = useState<WorkoutTemplate | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -254,6 +260,8 @@ function WorkoutsTab({ go }: { go: (r: string) => void }) {
     if (!name.trim()) return;
     const t = await createTemplate(db, name.trim(), undefined, cat);
     setName('');
+    setCat('shooting');
+    clearDraft('new-workout');
     setNewOpen(false);
     go(`/train/workout/${t.id}`);
   }
@@ -316,7 +324,15 @@ function WorkoutsTab({ go }: { go: (r: string) => void }) {
       )}
 
       {newOpen && (
-        <Sheet title="New workout template" onClose={() => setNewOpen(false)} testId="new-workout-sheet">
+        <Sheet
+          title="New workout template"
+          onClose={() => setNewOpen(false)}
+          testId="new-workout-sheet"
+          dirty={newDirty}
+          onKeepDraft={() => { saveDraft('new-workout', { name, cat }); setNewOpen(false); }}
+          onDiscard={() => { clearDraft('new-workout'); setName(''); setCat('shooting'); setNewOpen(false); }}
+        >
+          {(newRestored || newDirty) && <span className="pill" style={{ alignSelf: 'flex-start', fontSize: 11.5 }}>{newRestored ? 'Draft restored' : 'Draft saved'}</span>}
           <div className="col" style={{ gap: 12, marginTop: 10 }}>
             <label className="field">
               <span>Workout name</span>
@@ -553,20 +569,7 @@ function DrillsTab() {
         />
       )}
 
-      {editing && (
-        <Sheet title="Edit drill" onClose={() => setEditing(null)} testId="drill-edit-sheet">
-          <DrillEditor
-            node={editing}
-            inline
-            onSave={async (patch) => {
-              await updateDrill(db, editing.id, patch);
-              setEditing(null);
-              setToast({ text: 'Drill updated' });
-            }}
-            onClose={() => setEditing(null)}
-          />
-        </Sheet>
-      )}
+      {editing && <LibraryDrillEditSheet editing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setToast({ text: 'Drill updated' }); }} />}
 
       {toast && (
         <Toast
@@ -719,5 +722,38 @@ export function StatFieldPicker(props: { value: StatField[]; onChange: (v: StatF
         <button key={f} type="button" className={props.value.includes(f) ? 'on' : ''} onClick={() => toggle(f)}>{STAT_LABEL[f]}</button>
       ))}
     </div>
+  );
+}
+
+/** Library "Edit drill" sheet with the shared draft guard (SPEC §15 rule 5). */
+function LibraryDrillEditSheet(props: { editing: EditableDrill & { id: string }; onClose: () => void; onSaved: () => void }) {
+  const db = useDb();
+  const key = `library-drill:${props.editing.id}`;
+  const [savedDraft] = useState(() => loadDraft<EditableDrill>(key));
+  const [restored] = useState(!!savedDraft);
+  const [dirty, setDirty] = useState(!!savedDraft);
+  const latest = useRef<EditableDrill | null>(savedDraft);
+  return (
+    <Sheet
+      title="Edit drill"
+      onClose={props.onClose}
+      testId="drill-edit-sheet"
+      dirty={dirty}
+      onKeepDraft={() => { if (latest.current) saveDraft<EditableDrill>(key, latest.current); props.onClose(); }}
+      onDiscard={() => { clearDraft(key); props.onClose(); }}
+    >
+      {restored && <span className="pill" style={{ alignSelf: 'flex-start', fontSize: 11.5 }}>Draft restored</span>}
+      <DrillEditor
+        node={savedDraft ? { ...props.editing, ...savedDraft } : props.editing}
+        inline
+        onSave={async (patch) => {
+          await updateDrill(db, props.editing.id, patch);
+          clearDraft(key);
+          props.onSaved();
+        }}
+        onClose={props.onClose}
+        onDraftChange={(d, dd) => { latest.current = d; setDirty(dd || restored); if (dd) saveDraft<EditableDrill>(key, d); }}
+      />
+    </Sheet>
   );
 }

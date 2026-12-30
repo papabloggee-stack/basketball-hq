@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { clearDraft, loadDraft, saveDraft } from './drafts';
+import { useEffect, useState } from 'react';
 import { todayLocal } from '../domain/dates';
 import { shortDate } from '../share/summary';
 import {
@@ -498,21 +499,36 @@ function MiniSparkline({ values, goal }: { values: number[]; goal: number | null
 }
 
 function FocusEditSheet(props: { initial: string[]; onClose: () => void; onSave: (texts: string[]) => Promise<void> }) {
-  const [f1, setF1] = useState(props.initial[0] ?? '');
-  const [f2, setF2] = useState(props.initial[1] ?? '');
+  const saved = useState(() => loadDraft<{ f1: string; f2: string }>('focus-goals'))[0];
+  const [restored] = useState(!!saved);
+  const [f1, setF1] = useState(saved?.f1 ?? props.initial[0] ?? '');
+  const [f2, setF2] = useState(saved?.f2 ?? props.initial[1] ?? '');
+  const dirty = f1 !== (props.initial[0] ?? '') || f2 !== (props.initial[1] ?? '');
+  useEffect(() => {
+    if (dirty) saveDraft('focus-goals', { f1, f2 });
+  }, [dirty, f1, f2]);
   const [saving, setSaving] = useState(false);
 
   async function submit() {
     setSaving(true);
     try {
       await props.onSave([f1, f2]);
+      clearDraft('focus-goals');
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <Sheet title="Today's focus" onClose={props.onClose} testId="focus-edit-sheet">
+    <Sheet
+      title="Today's focus"
+      onClose={props.onClose}
+      testId="focus-edit-sheet"
+      dirty={dirty}
+      onKeepDraft={() => { saveDraft('focus-goals', { f1, f2 }); props.onClose(); }}
+      onDiscard={() => { clearDraft('focus-goals'); props.onClose(); }}
+    >
+      {(restored || dirty) && <span className="pill" style={{ alignSelf: 'flex-start', fontSize: 11.5 }}>{restored ? 'Draft restored' : 'Draft saved'}</span>}
       <div className="col" style={{ gap: 12, marginTop: 10 }}>
         <p className="muted" style={{ fontSize: 13 }}>
           Keep 1–2 short coaching priorities from APEX or your last game review.

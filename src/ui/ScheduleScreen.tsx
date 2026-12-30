@@ -309,15 +309,28 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
   );
 }
 
+interface ActivityEditDraft { title: string; date: string; time: string; dur: string; notes: string; steps: ActivityStep[]; stepDraft: string }
+
 export function ActivityEditSheet(props: { a: Activity; onClose: () => void; onRemoved?: () => void }) {
   const db = useDb();
-  const [title, setTitle] = useState(props.a.title);
-  const [date, setDate] = useState(props.a.date);
-  const [time, setTime] = useState(props.a.plannedStartMin !== null ? minutesToHhmm(props.a.plannedStartMin) : '');
-  const [dur, setDur] = useState(props.a.plannedDurationMin?.toString() ?? '');
-  const [notes, setNotes] = useState(props.a.notes);
-  const [steps, setSteps] = useState<ActivityStep[]>(props.a.steps ?? []);
-  const [stepDraft, setStepDraft] = useState('');
+  const draftKey = `edit-activity:${props.a.id}`;
+  const [saved] = useState(() => loadDraft<ActivityEditDraft>(draftKey));
+  const [restored] = useState(!!saved);
+  const [title, setTitle] = useState(saved?.title ?? props.a.title);
+  const [date, setDate] = useState(saved?.date ?? props.a.date);
+  const [time, setTime] = useState(saved?.time ?? (props.a.plannedStartMin !== null ? minutesToHhmm(props.a.plannedStartMin) : ''));
+  const [dur, setDur] = useState(saved?.dur ?? (props.a.plannedDurationMin?.toString() ?? ''));
+  const [notes, setNotes] = useState(saved?.notes ?? props.a.notes);
+  const [steps, setSteps] = useState<ActivityStep[]>(saved?.steps ?? props.a.steps ?? []);
+  const [stepDraft, setStepDraft] = useState(saved?.stepDraft ?? '');
+  const origTime = props.a.plannedStartMin !== null ? minutesToHhmm(props.a.plannedStartMin) : '';
+  const changed = title !== props.a.title || date !== props.a.date || time !== origTime || dur !== (props.a.plannedDurationMin?.toString() ?? '')
+    || notes !== props.a.notes || stepDraft.trim() !== '' || JSON.stringify(steps) !== JSON.stringify(props.a.steps ?? []);
+  const snapshot = (): ActivityEditDraft => ({ title, date, time, dur, notes, steps, stepDraft });
+  useEffect(() => {
+    if (changed) saveDraft<ActivityEditDraft>(draftKey, snapshot());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changed, title, date, time, dur, notes, steps, stepDraft]);
   const [err, setErr] = useState<string | null>(null);
   const pushStep = () => {
     const clean = stepDraft.trim();
@@ -326,7 +339,15 @@ export function ActivityEditSheet(props: { a: Activity; onClose: () => void; onR
     setStepDraft('');
   };
   return (
-    <Sheet title="Edit activity" onClose={props.onClose} testId="activity-sheet">
+    <Sheet
+      title="Edit activity"
+      onClose={props.onClose}
+      testId="activity-sheet"
+      dirty={changed}
+      onKeepDraft={() => { saveDraft<ActivityEditDraft>(draftKey, snapshot()); props.onClose(); }}
+      onDiscard={() => { clearDraft(draftKey); props.onClose(); }}
+    >
+      {(restored || changed) && <span className="pill" style={{ alignSelf: 'flex-start', fontSize: 11.5 }} data-testid="activity-draft-chip">{restored ? 'Draft restored' : 'Draft saved'}</span>}
       <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} data-testid="act-title" /></label>
       <label className="field"><span>Date (moving a workout moves its logged shots too)</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="act-date" /></label>
       <div className="row2">
@@ -363,6 +384,7 @@ export function ActivityEditSheet(props: { a: Activity; onClose: () => void; onR
         const finalSteps = !props.a.workoutId ? (stepDraft.trim() ? [...steps, { id: newId(), title: stepDraft.trim(), done: false }] : steps) : undefined;
         try {
           await updateActivity(db, props.a.id, { title, date, plannedStartMin: parsed.minutes, plannedDurationMin: d, notes, ...(finalSteps !== undefined ? { steps: finalSteps } : {}) });
+          clearDraft(draftKey);
           props.onClose();
         } catch (e) { setErr(friendlyMessage(e)); }
       }}>Save activity</button>
@@ -468,6 +490,7 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
         <NodeSheet
           title={addingDayDrill.parentId ? 'Add sub-drill (this day only)' : 'Add drill (this day only)'}
           mode="create"
+          draftKey={`day-drill:${props.workoutId}:${addingDayDrill.parentId ?? 'top'}`}
           node={{ name: '', category: 'three', setSize: 10, statFields: [], notes: '', kind: 'shooting', group: 'shooting' }}
           onClose={() => setAddingDayDrill(null)}
           onSave={async (p) => {
@@ -486,7 +509,7 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
         />
       )}
       {editing && (
-        <NodeSheet title="Edit drill (this day only)" node={{ name: editing.name, category: editing.defaultCategory, setSize: editing.targetAttempts, statFields: editing.statFields, notes: editing.notes, kind: editing.kind, group: editing.group, lift: editing.lift, targetMinutes: editing.targetMinutes }}
+        <NodeSheet title="Edit drill (this day only)" draftKey={`day-drill-edit:${editing.id}`} node={{ name: editing.name, category: editing.defaultCategory, setSize: editing.targetAttempts, statFields: editing.statFields, notes: editing.notes, kind: editing.kind, group: editing.group, lift: editing.lift, targetMinutes: editing.targetMinutes }}
           onClose={() => setEditId(null)}
           onSave={(p) => updateDrillEntry(db, editing.id, { name: p.name, defaultCategory: p.category ?? null, targetAttempts: p.setSize, statFields: p.statFields, notes: p.notes, kind: p.kind, group: p.group, lift: p.lift, targetMinutes: p.targetMinutes }).then(() => undefined)} />
       )}

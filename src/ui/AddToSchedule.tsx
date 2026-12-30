@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { clearDraft, loadDraft, saveDraft } from './drafts';
 import { addDays, todayLocal, weekStartOf, isoWeekNumber } from '../domain/dates';
 import { clockRange, estimateMinutes, findOverlaps, hhmmToMinutes, minutesToHhmm, parseTime24, type Activity, type WorkoutTemplate } from '../domain/workouts';
 import { friendlyMessage } from '../db/errors';
@@ -14,12 +15,20 @@ const fmt = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:0
 /** "Add to schedule" sheet (DESIGN-SPEC §9.17): week strip, 24h start time, duration, soft overlap warning with "Add anyway". */
 export function AddToScheduleSheet(props: { template: WorkoutTemplate; initialDate?: string; onClose: () => void; onDone: (r: { date: string; start: number | null }) => void }) {
   const db = useDb();
-  const [date, setDate] = useState(props.initialDate ?? todayLocal());
+  const dkey = `add-to-schedule:${props.template.id}`;
+  const savedSched = useState(() => loadDraft<{ date: string; dur: number; start: number | null; timeDraft: string | null }>(dkey))[0];
+  const [schedRestored] = useState(!!savedSched);
+  const [date, setDate] = useState(savedSched?.date ?? props.initialDate ?? todayLocal());
   const est = props.template.targetMinutes || estimateMinutes(props.template.nodes) || 60;
-  const [dur, setDur] = useState(est);
-  const [start, setStart] = useState<number | null>(null); // null = not chosen yet -> next free slot
-  const [timeDraft, setTimeDraft] = useState<string | null>(null);
+  const [dur, setDur] = useState(savedSched?.dur ?? est);
+  const [start, setStart] = useState<number | null>(savedSched?.start ?? null); // null = not chosen yet -> next free slot
+  const [timeDraft, setTimeDraft] = useState<string | null>(savedSched?.timeDraft ?? null);
   const [err, setErr] = useState<string | null>(null);
+  const schedDirty = schedRestored || date !== (props.initialDate ?? todayLocal()) || dur !== est || start !== null || timeDraft !== null;
+  useEffect(() => {
+    if (schedDirty) saveDraft(dkey, { date, dur, start, timeDraft });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schedDirty, date, dur, start, timeDraft]);
   const ws = weekStartOf(date);
   const dayActs = useLiveQuery(() => workoutTables(db).activities.where('date').equals(date).filter((a) => !a.deletedAt).toArray(), [date], [] as Activity[]);
   const lastEnd = dayActs.reduce((m, a) => (a.plannedStartMin !== null ? Math.max(m, a.plannedStartMin + (a.plannedDurationMin ?? 0)) : m), -1);
@@ -41,10 +50,18 @@ export function AddToScheduleSheet(props: { template: WorkoutTemplate; initialDa
       setErr('Enter start time in 24-hour format (00:00–23:59), e.g. 18:30.');
       return;
     }
-    try { await scheduleTemplate(db, { templateId: props.template.id, date, plannedStartMin: parsed.minutes, plannedDurationMin: dur }); props.onDone({ date, start: parsed.minutes }); } catch (e) { setErr(friendlyMessage(e)); }
+    try { await scheduleTemplate(db, { templateId: props.template.id, date, plannedStartMin: parsed.minutes, plannedDurationMin: dur }); { clearDraft(dkey); props.onDone({ date, start: parsed.minutes }); } } catch (e) { setErr(friendlyMessage(e)); }
   };
   return (
-    <Sheet title="Add to schedule" onClose={props.onClose} testId="schedule-sheet">
+    <Sheet
+      title="Add to schedule"
+      onClose={props.onClose}
+      testId="schedule-sheet"
+      dirty={schedDirty}
+      onKeepDraft={() => { saveDraft(dkey, { date, dur, start, timeDraft }); props.onClose(); }}
+      onDiscard={() => { clearDraft(dkey); props.onClose(); }}
+    >
+      {schedRestored && <p className="meta" data-testid="sched-draft-restored">Draft restored</p>}
       <p className="overline sheet-sub">{props.template.name}</p>
       <div className="weekbar">
         <button type="button" className="icon-btn" aria-label="Previous week" onClick={() => { setDate(addDays(date, -7)); }}><ChevronLeft size={24} /></button>

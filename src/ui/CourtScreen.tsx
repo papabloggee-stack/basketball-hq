@@ -86,7 +86,7 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
         <div><span className="stat-label">Attempts</span><b className="num" data-testid="court-attempts">{total.attempts}</b></div>
         <div>
           <span className="stat-label">{pctLabel}</span>
-          <b className="num" data-testid="court-pct">{formatPct(total.pct)}</b>
+          <b className={`num sum-pct-${spotState(view === 'fg' ? 'mid' : view, total, { smallSample: th, thresholds: settings.perfThresholds })}`} data-testid="court-pct" data-state={spotState(view === 'fg' ? 'mid' : view, total, { smallSample: th, thresholds: settings.perfThresholds })}>{formatPct(total.pct)}</b>
           {isSmallSample(total, th) && <span className="tag">small sample</span>}
         </div>
       </div>}
@@ -136,19 +136,61 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
         const finL = aggregate(viewRows.filter((r) => r.hand === 'L'));
         const fin1 = aggregate(viewRows.filter((r) => r.takeoff === '1-foot'));
         const fin2 = aggregate(viewRows.filter((r) => r.takeoff === '2-foot'));
-        if (!finOpen.attempts && !finCont.attempts && !finR.attempts && !finL.attempts && !fin1.attempts && !fin2.attempts) return null;
-        const pctCls = (a: ReturnType<typeof aggregate>) => `v3-stat-md sum-pct-${spotState('finishing', a, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds })}`;
-        return (
-          <div className="v3-card col" style={{ gap: 10 }} data-testid="shooting-finishing-splits">
-            <span className="v3-eyebrow">Finishing splits (APEX watchpoint)</span>
-            <div className="grid-2" style={{ gap: 8 }}>
-              <div className="v3-card-quiet" data-testid="fin-split-open"><div className="v3-eyebrow">Open</div><div className={pctCls(finOpen)} style={{ marginTop: 4 }}>{formatPct(finOpen.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finOpen.makes}/{finOpen.attempts}</div></div>
-              <div className="v3-card-quiet" data-testid="fin-split-contested"><div className="v3-eyebrow">Contested</div><div className={pctCls(finCont)} style={{ marginTop: 4 }}>{formatPct(finCont.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finCont.makes}/{finCont.attempts}</div></div>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">Right hand</div><div className={pctCls(finR)} style={{ marginTop: 4 }}>{formatPct(finR.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finR.makes}/{finR.attempts}</div></div>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">Left hand</div><div className={pctCls(finL)} style={{ marginTop: 4 }}>{formatPct(finL.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finL.makes}/{finL.attempts}</div></div>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">1-foot takeoff</div><div className={pctCls(fin1)} style={{ marginTop: 4 }}>{formatPct(fin1.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{fin1.makes}/{fin1.attempts}</div></div>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">2-foot takeoff</div><div className={pctCls(fin2)} style={{ marginTop: 4 }}>{formatPct(fin2.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{fin2.makes}/{fin2.attempts}</div></div>
+        const zoneRows = spots.filter((s) => s.agg.attempts > 0);
+        if (!total.attempts) return null;
+        const th2 = settings.smallSampleThreshold;
+        const stOf = (a: ReturnType<typeof aggregate>) => spotState('finishing', a, { smallSample: th2, thresholds: settings.perfThresholds });
+        const smallTag = (a: ReturnType<typeof aggregate>) => (isSmallSample(a, th2) ? ' · small sample' : '');
+        const gap = finOpen.pct !== null && finCont.pct !== null ? Math.round(finOpen.pct - finCont.pct) : null;
+        const noted = finOpen.attempts + finCont.attempts;
+        const bar = (a: ReturnType<typeof aggregate>) => (
+          <div className="v3-split-bar" aria-hidden="true"><i className={`st-${stOf(a)}`} style={{ width: `${a.pct ?? 0}%` }} /></div>
+        );
+        const line = (label: string, a: ReturnType<typeof aggregate>, id?: string) => (
+          <div className="v3-split-line" data-testid={id}>
+            <div className="row between" style={{ gap: 8 }}>
+              <span>{label}</span>
+              <span className="v3-mono" style={{ fontSize: 12.5 }}>{a.attempts ? `${a.makes}/${a.attempts} · ` : ''}<b className={`sum-pct-${stOf(a)}`}>{a.attempts ? formatPct(a.pct, 0) : '—'}</b>{a.attempts ? smallTag(a) : ''}</span>
             </div>
+            {bar(a)}
+          </div>
+        );
+        return (
+          <div className="col" style={{ gap: 10 }} data-testid="shooting-finishing-splits">
+            <div className="v3-card v3-finish-hero col" style={{ gap: 10 }} data-testid="fin-hero-split">
+              <div className="row between" style={{ gap: 8 }}>
+                <span className="v3-eyebrow ember">Open vs Contested · key split</span>
+                {gap !== null && <span className="v3-pill" data-testid="fin-hero-gap">Gap {Math.abs(gap)} pts</span>}
+              </div>
+              <div className="grid-2" style={{ gap: 8 }}>
+                <div className="v3-card-quiet" data-testid="fin-split-open"><div className="v3-eyebrow">Open</div><div className={`v3-stat-lg sum-pct-${stOf(finOpen)}`} style={{ marginTop: 4 }}>{finOpen.attempts ? formatPct(finOpen.pct, 0) : '—'}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finOpen.makes}/{finOpen.attempts}{smallTag(finOpen)}</div></div>
+                <div className="v3-card-quiet" data-testid="fin-split-contested"><div className="v3-eyebrow">Contested</div><div className={`v3-stat-lg sum-pct-${stOf(finCont)}`} style={{ marginTop: 4 }}>{finCont.attempts ? formatPct(finCont.pct, 0) : '—'}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{finCont.makes}/{finCont.attempts}{smallTag(finCont)}</div></div>
+              </div>
+              {bar(finOpen)}
+              {bar(finCont)}
+              <p className="meta" style={{ margin: 0 }} data-testid="fin-hero-note">
+                {gap !== null
+                  ? `Contested finishes are ${Math.abs(gap)} pts ${gap >= 0 ? 'lower' : 'higher'} than open ones.`
+                  : 'Log finishes as Open or Contested to compare them.'}
+                {noted < total.attempts ? ` ${total.attempts - noted} of ${total.attempts} finishes have no Open/Contested note.` : ''}
+              </p>
+            </div>
+            <div className="v3-card col" style={{ gap: 8 }} data-testid="fin-by-hand">
+              <span className="v3-eyebrow">By hand</span>
+              {line('Right hand', finR)}
+              {line('Left hand', finL)}
+            </div>
+            <div className="v3-card col" style={{ gap: 8 }} data-testid="fin-by-takeoff">
+              <span className="v3-eyebrow">By takeoff</span>
+              {line('1-foot', fin1)}
+              {line('2-foot', fin2)}
+            </div>
+            {zoneRows.length > 0 && (
+              <div className="v3-card col" style={{ gap: 8 }} data-testid="fin-by-zone">
+                <span className="v3-eyebrow">By zone</span>
+                {zoneRows.map((z) => line(z.location.name.replace(/^Paint (left|middle|right)( side)?$/i, (_m, w: string) => `Paint · ${w[0]!.toUpperCase()}${w.slice(1).toLowerCase()}`), z.agg, `fin-zone-${z.location.id}`))}
+              </div>
+            )}
           </div>
         );
       })()}
@@ -160,8 +202,8 @@ export function CourtScreen(props: { date: string; setDate: (d: string) => void;
           <div className="v3-card col" style={{ gap: 10 }} data-testid="shooting-ft-splits">
             <span className="v3-eyebrow">Free throws · Normal vs Tired</span>
             <div className="grid-2" style={{ gap: 8 }}>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">Normal</div><div className="v3-stat-md" style={{ marginTop: 4 }}>{formatPct(ftNorm.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{ftNorm.makes}/{ftNorm.attempts}</div></div>
-              <div className="v3-card-quiet"><div className="v3-eyebrow">Tired (mid-workout)</div><div className="v3-stat-md" style={{ marginTop: 4, color: '#FCD34D' }}>{formatPct(ftTired.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{ftTired.makes}/{ftTired.attempts}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">Normal</div><div className={`v3-stat-md sum-pct-${spotState('ft', ftNorm, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds })}`} style={{ marginTop: 4 }}>{formatPct(ftNorm.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{ftNorm.makes}/{ftNorm.attempts}{isSmallSample(ftNorm, settings.smallSampleThreshold) ? ' · small' : ''}</div></div>
+              <div className="v3-card-quiet"><div className="v3-eyebrow">Tired (mid-workout)</div><div className={`v3-stat-md sum-pct-${spotState('ft', ftTired, { smallSample: settings.smallSampleThreshold, thresholds: settings.perfThresholds })}`} style={{ marginTop: 4, ...(isSmallSample(ftTired, settings.smallSampleThreshold) || !ftTired.attempts ? {} : { color: '#FCD34D' }) }}>{formatPct(ftTired.pct, 0)}</div><div className="dim v3-mono" style={{ fontSize: 11.5 }}>{ftTired.makes}/{ftTired.attempts}{isSmallSample(ftTired, settings.smallSampleThreshold) ? ' · small' : ''}</div></div>
             </div>
           </div>
         );

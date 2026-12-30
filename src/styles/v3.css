@@ -988,3 +988,11 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
   .v3-spot-list-row.flash, .v3-now { animation: none; }
 }
 .v3-paint-eyebrow { position: static; display: block; margin: 6px 0 -2px 4px; }
+.court-totals [data-testid="court-pct"].sum-pct-small, .court-totals [data-testid="court-pct"].sum-pct-none { color: var(--v3-text-secondary) !important; }
+.v3-finish-hero { border: 1px solid var(--v3-accent-border, rgba(255, 107, 26, 0.45)); }
+.v3-split-line { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.v3-split-bar { height: 6px; border-radius: 3px; background: var(--v3-bg-overlay, #242A38); overflow: hidden; }
+.v3-split-bar i { display: block; height: 100%; border-radius: 3px; background: var(--v3-text-tertiary, #8B95A7); }
+.v3-split-bar i.st-high { background: var(--v3-success, #22C55E); }
+.v3-split-bar i.st-mid { background: var(--v3-warning, #F59E0B); }
+.v3-split-bar i.st-low { background: var(--v3-danger, #EF4444); }

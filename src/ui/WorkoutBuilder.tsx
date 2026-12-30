@@ -743,11 +743,29 @@ function SetSizeSheet(props: { name: string; value: number; onClose: () => void;
 }
 
 /** "Edit drill (this day only)" on the schedule: the same editor as the builder, in a sheet. */
-export function NodeSheet(props: { node: EditableDrill; title?: string; mode?: 'create' | 'edit'; onClose: () => void; onSave: (p: DrillPatch) => Promise<void> }) {
-  const [dirty, setDirty] = useState(false);
+export function NodeSheet(props: { node: EditableDrill; title?: string; mode?: 'create' | 'edit'; draftKey?: string; onClose: () => void; onSave: (p: DrillPatch) => Promise<void> }) {
+  const key = props.draftKey ?? `node-sheet:${props.title ?? 'edit'}:${props.node.name}`;
+  const [savedDraft] = useState(() => loadDraft<EditableDrill>(key));
+  const [restored] = useState(!!savedDraft);
+  const [dirty, setDirty] = useState(!!savedDraft);
+  const latest = useRef<EditableDrill | null>(savedDraft);
   return (
-    <Sheet title={props.title ?? 'Edit drill'} onClose={props.onClose} testId="node-sheet" dirty={dirty} onDiscard={props.onClose}>
-      <DrillEditor node={props.node} mode={props.mode ?? 'edit'} onClose={props.onClose} onSave={props.onSave} onDraftChange={(_, d) => setDirty(d)} />
+    <Sheet
+      title={props.title ?? 'Edit drill'}
+      onClose={props.onClose}
+      testId="node-sheet"
+      dirty={dirty}
+      onKeepDraft={() => { if (latest.current) saveDraft<EditableDrill>(key, latest.current); props.onClose(); }}
+      onDiscard={() => { clearDraft(key); props.onClose(); }}
+    >
+      {restored && <span className="pill" style={{ alignSelf: 'flex-start', fontSize: 11.5 }} data-testid="node-sheet-draft-chip">Draft restored</span>}
+      <DrillEditor
+        node={savedDraft ? { ...props.node, ...savedDraft } : props.node}
+        mode={props.mode ?? 'edit'}
+        onClose={props.onClose}
+        onSave={async (p) => { clearDraft(key); await props.onSave(p); }}
+        onDraftChange={(d, dd) => { latest.current = d; setDirty(dd || restored); if (dd) saveDraft<EditableDrill>(key, d); }}
+      />
     </Sheet>
   );
 }
