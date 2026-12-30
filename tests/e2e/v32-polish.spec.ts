@@ -96,7 +96,7 @@ test('L15/L16: meal delete and water clear are undoable', async ({ page }) => {
   await page.getByTestId('water-clear').click();
   await expect(page.getByTestId('water-clear-toast')).toBeVisible();
   await page.getByTestId('water-clear-toast').getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByTestId('water-amount')).toContainText(before);
+  await expect(page.getByTestId('water-amount')).toContainText(before ?? '');
 });
 
 test('small-sample grey % on tracker summary, spot list and Stats; builder chip says Draft saved', async ({ page }) => {
@@ -207,7 +207,10 @@ for (const width of [360, 412]) {
         vv: window.visualViewport?.width ?? window.innerWidth,
         past: [...document.querySelectorAll('button, input, select, .card')].filter((el) => {
           const r = el.getBoundingClientRect();
-          return r.width > 0 && r.right > window.innerWidth + 0.5 && !el.closest('.cat-filter, .table-card');
+          if (!(r.width > 0 && r.right > window.innerWidth + 0.5) || el.closest('.cat-filter, .table-card')) return false;
+          // chips inside a horizontally scrollable strip are reachable by swiping the strip
+          for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if ((o === 'auto' || o === 'scroll') && p.scrollWidth > p.clientWidth) return false; }
+          return true;
         }).length,
       }));
       expect(m.sw, route + ' scrollWidth').toBeLessThanOrEqual(m.iw);

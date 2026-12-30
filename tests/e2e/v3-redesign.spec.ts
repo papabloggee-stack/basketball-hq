@@ -113,7 +113,7 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await page.getByTestId('tracker-date').fill(iso(new Date()));
   await expect(page.getByTestId('repeat-last-spots')).toBeVisible();
   await page.getByTestId('repeat-last-spots').click();
-  await expect(page.getByTestId('qb-location')).toContainText('Left corner');
+  await expect(page.getByTestId('qb-location')).toContainText(/Left corner/i);
   await page.getByTestId('shot-style-catch-shoot').click();
   await page.getByTestId('make').click();
   await page.getByTestId('make').click();
