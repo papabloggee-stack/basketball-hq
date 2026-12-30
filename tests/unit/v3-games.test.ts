@@ -13,7 +13,8 @@ describe('v3 APEX per-20 formulas & game aggregation', () => {
     expect(statPer20(2, 20)).toBe(2);
     expect(statPer20(2, 0)).toBeNull();
 
-    expect(astToRatio(4, 2).display).toBe('2.0:1');
+    expect(astToRatio(4, 2).display).toBe('2.00:1');
+    expect(astToRatio(2, 3).display).toBe('0.67:1');
     expect(astToRatio(5, 0).display).toBe('∞');
     expect(astToRatio(0, 0).display).toBe('—');
 

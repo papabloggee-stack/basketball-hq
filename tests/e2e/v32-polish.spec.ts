@@ -41,6 +41,10 @@ test('unsaved typed input: sheets prompt on outside tap / X / back and restore k
   // L13 Log game
   await go(page, '/stats/games/log');
   await page.getByTestId('glog-opponent').fill('Dynamo draft');
+  // Result (W/L) and minutes are required now, so Save stays disabled until both are set.
+  await expect(page.getByTestId('glog-save-btn')).toBeDisabled();
+  await page.getByTestId('glog-result-w').click();
+  await page.getByTestId('glog-min').fill('16');
   await expect(page.getByTestId('glog-save-btn')).toBeEnabled();
   await page.getByTestId('back').click();
   await go(page, '/stats/games/log');

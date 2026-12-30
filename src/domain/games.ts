@@ -149,7 +149,7 @@ export function astToRatio(ast: number, tov: number): { value: number | null; di
   if (ast === 0 && tov === 0) return { value: null, display: '—' };
   if (tov === 0) return { value: Infinity, display: '∞' };
   const val = ast / tov;
-  return { value: val, display: `${val.toFixed(1)}:1` };
+  return { value: val, display: `${val.toFixed(2)}:1` };
 }
 
 export function pctOrNull(makes: number, attempts: number): number | null {

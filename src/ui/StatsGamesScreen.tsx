@@ -319,7 +319,7 @@ function TrendSvgChart(props: { points: { label: string; val: number }[]; goal: 
 
 /** Log a game with full box score + turnover tags (#/stats/games/log) */
 interface GameLogDraft {
-  date: string; opponent: string; result: 'W' | 'L'; scoreUs: string; scoreThem: string;
+  date: string; opponent: string; result: 'W' | 'L' | ''; scoreUs: string; scoreThem: string;
   minutes: string; pts: string; fgm: string; fga: string; tpm: string; tpa: string;
   ftm: string; fta: string; oreb: string; dreb: string; ast: string; tov: string;
   stl: string; pf: string; tags: Record<TurnoverTag, number>; coachFeedback: string; reflection: string;
@@ -332,10 +332,10 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
   const opponentRef = useRef<HTMLInputElement>(null);
   const [date, setDate] = useState(savedDraft?.date ?? todayLocal());
   const [opponent, setOpponent] = useState(savedDraft?.opponent ?? '');
-  const [result, setResult] = useState<'W' | 'L'>(savedDraft?.result ?? 'W');
+  const [result, setResult] = useState<'W' | 'L' | ''>(savedDraft?.result === 'W' || savedDraft?.result === 'L' ? savedDraft.result : '');
   const [scoreUs, setScoreUs] = useState(savedDraft?.scoreUs ?? '');
   const [scoreThem, setScoreThem] = useState(savedDraft?.scoreThem ?? '');
-  const [minutes, setMinutes] = useState(savedDraft?.minutes ?? '16');
+  const [minutes, setMinutes] = useState(savedDraft?.minutes ?? '');
   const [pts, setPts] = useState(savedDraft?.pts ?? '0');
   const [fgm, setFgm] = useState(savedDraft?.fgm ?? '0');
   const [fga, setFga] = useState(savedDraft?.fga ?? '0');
@@ -372,6 +372,8 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
       opponentRef.current?.focus();
       return;
     }
+    if (result !== 'W' && result !== 'L') return;
+    if (!minutes.trim()) return;
     const taggedSum = TURNOVER_TAGS.reduce((s, t) => s + (tags[t] ?? 0), 0);
     const tovNum = Math.max(Number(tov) || 0, taggedSum);
     const saved = await saveGameLog(db, {
@@ -415,8 +417,8 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
           <div className="field">
             <span>Result</span>
             <div className="seg">
-              <button type="button" className={result === 'W' ? 'on' : ''} onClick={() => setResult('W')}>W</button>
-              <button type="button" className={result === 'L' ? 'on' : ''} onClick={() => setResult('L')}>L</button>
+              <button type="button" className={result === 'W' ? 'on' : ''} aria-pressed={result === 'W'} onClick={() => setResult('W')} data-testid="glog-result-w">W</button>
+              <button type="button" className={result === 'L' ? 'on' : ''} aria-pressed={result === 'L'} onClick={() => setResult('L')} data-testid="glog-result-l">L</button>
             </div>
           </div>
           <label className="field"><span>Us</span><input type="number" inputMode="numeric" value={scoreUs} onChange={(e) => setScoreUs(e.target.value)} placeholder="68" /></label>
@@ -427,7 +429,7 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
       <div className="v3-card col" style={{ gap: 10 }}>
         <span className="v3-eyebrow">Box line</span>
         <div className="grid-4" style={{ gap: 8 }}>
-          <label className="field"><span>MIN</span><input type="number" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} data-testid="glog-min" /></label>
+          <label className="field"><span>MIN</span><input type="number" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="e.g. 16" data-testid="glog-min" /></label>
           <label className="field"><span>PTS</span><input type="number" inputMode="numeric" value={pts} onChange={(e) => setPts(e.target.value)} data-testid="glog-pts" /></label>
           <label className="field"><span>AST</span><input type="number" inputMode="numeric" value={ast} onChange={(e) => setAst(e.target.value)} data-testid="glog-ast" /></label>
           <label className="field"><span>TOV</span><input type="number" inputMode="numeric" value={tov} onChange={(e) => setTov(e.target.value)} data-testid="glog-tov" /></label>
@@ -479,10 +481,10 @@ export function GameLogFormScreen(props: { go: (r: string) => void }) {
           <button type="button" className="btn ghost sm danger-text" onClick={() => { clearDraft('log-game'); setOpponent(''); setScoreUs(''); setScoreThem(''); setCoachFeedback(''); setReflection(''); }}>Discard draft</button>
         </div>
       )}
-      <button type="button" className="btn primary wide v3-lg" disabled={!opponent.trim()} onClick={() => void onSave()} data-testid="glog-save-btn">
+      <button type="button" className="btn primary wide v3-lg" disabled={!opponent.trim() || !result || !minutes.trim()} onClick={() => void onSave()} data-testid="glog-save-btn">
         Save game &amp; open 2-min check-in
       </button>
-      <DisabledHint reason={!opponent.trim() ? 'Enter the opponent' : null} onFocusField={() => opponentRef.current?.focus()} testId="glog-save-hint" />
+      <DisabledHint reason={!opponent.trim() ? 'Enter the opponent' : !result ? 'Pick the result: W or L' : !minutes.trim() ? 'Enter your minutes played' : null} onFocusField={() => { if (!opponent.trim()) opponentRef.current?.focus(); }} testId="glog-save-hint" />
     </section>
   );
 }
@@ -589,7 +591,9 @@ export function PostGameCheckinScreen(props: { gameId?: string; go: (r: string) 
   const preCheckin = useLiveQuery(async () => {
     if (!game) return null;
     const rows = (await v3Tables(db).gameCheckins.where('date').equals(game.date).toArray()).filter((c) => !c.deletedAt);
-    return rows.find((c) => c.kind === 'post' && c.gameId === game.id) ?? rows.find((c) => c.kind === 'pre') ?? null;
+    // Prefer the most recently saved post-game check-in for this game (older builds could create duplicates).
+    const posts = rows.filter((c) => c.kind === 'post' && c.gameId === game.id).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
+    return posts[0] ?? rows.find((c) => c.kind === 'pre') ?? null;
   }, [db, game?.id, game?.date]);
 
   const clips = useLiveQuery(async () => {
@@ -670,6 +674,7 @@ export function PostGameCheckinScreen(props: { gameId?: string; go: (r: string) 
       setClipLabel('');
     }
     await saveGameCheckin(db, {
+      id: preCheckin?.kind === 'post' ? preCheckin.id : undefined,
       gameId: game!.id,
       date: game!.date,
       kind: 'post',
@@ -713,7 +718,7 @@ export function PostGameCheckinScreen(props: { gameId?: string; go: (r: string) 
           <div><div className="v3-eyebrow">AST</div><div className="v3-stat-md" style={{ color: '#86EFAC' }}>{game.ast}</div></div>
           <div><div className="v3-eyebrow">TOV</div><div className="v3-stat-md" style={{ color: '#FCD34D' }}>{game.tov}</div></div>
           <div><div className="v3-eyebrow">FT</div><div className="v3-stat-md">{game.ftm}/{game.fta}</div></div>
-          <div><div className="v3-eyebrow">TS%</div><div className="v3-stat-md">{gTs != null ? `${Math.round(gTs)}%` : '—'}</div></div>
+          <div><div className="v3-eyebrow">TS%</div><div className="v3-stat-md">{gTs != null ? `${gTs.toFixed(1)}%` : '—'}</div></div>
         </div>
       </div>
 

@@ -158,6 +158,7 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await go(page, '/stats/games/log');
   await page.getByTestId('glog-date').fill(daysAgo(7));
   await page.getByTestId('glog-opponent').fill('CSKA U16');
+  await page.getByTestId('glog-result-l').click();
   await page.getByTestId('glog-min').fill('16');
   await page.getByTestId('glog-pts').fill('10');
   await page.getByTestId('glog-fgm').fill('4');
@@ -176,6 +177,7 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await go(page, '/stats/games/log');
   await page.getByTestId('glog-date').fill(iso(new Date()));
   await page.getByTestId('glog-opponent').fill('Dynamo U16');
+  await page.getByTestId('glog-result-w').click();
   await page.getByTestId('glog-min').fill('18');
   await page.getByTestId('glog-pts').fill('13');
   await page.getByTestId('glog-fgm').fill('5');
