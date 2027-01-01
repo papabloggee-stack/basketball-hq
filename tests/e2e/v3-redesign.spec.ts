@@ -90,7 +90,7 @@ test('v3 redesign: 4-tab nav + legacy route aliases, focus goals, browse-first d
   await waitSaved(page);
   await page.getByTestId('builder-save').click();
   await waitSaved(page);
-  await page.locator('[data-testid^="schedule-tpl-"]').first().click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Guard Shooting & Finishing' }).locator('[data-testid^="schedule-tpl-"]').click();
   await page.getByTestId('sched-time').fill('18:30');
   await page.getByTestId('sched-save').click();
   await waitSaved(page);

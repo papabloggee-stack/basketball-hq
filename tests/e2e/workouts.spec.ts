@@ -5,7 +5,9 @@ const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 
 test('build, edit, reorder, duplicate, delete drills; schedule; edit a past instance; survives reload', async ({ page }) => {
   await openApp(page, '/train/workouts');
-  await expect(page.getByTestId('workouts-empty')).toBeVisible(); // nothing hardcoded
+  // The preloaded APEX plan (Jan 2–10) adds 20 templates, so the list is not empty; no other templates exist.
+  await expect(page.getByTestId('workout-item')).toHaveCount(20);
+  await expect(page.getByTestId('workout-item').filter({ hasText: 'FROM APEX' })).toHaveCount(20);
   await page.getByTestId('new-workout-btn').click();
   await page.getByTestId('new-workout-name').fill('Shooting day');
   await page.getByTestId('create-workout-submit').click();
@@ -50,11 +52,11 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   await expect(drills).toHaveCount(2);
   await waitSaved(page);
   await page.getByTestId('builder-save').click();
-  await expect(page.getByTestId('workout-item')).toContainText('Shooting day');
+  await expect(page.getByTestId('workout-item').filter({ hasText: 'Shooting day' })).toHaveCount(1);
 
   // schedule it on a PAST date
   const past = new Date(); past.setDate(past.getDate() - 3);
-  await page.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Shooting day' }).getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(iso(past));
   await page.getByTestId('sched-save').click();
   await waitSaved(page);
@@ -89,7 +91,7 @@ test('build, edit, reorder, duplicate, delete drills; schedule; edit a past inst
   // template not changed by instance edit
   await page.getByTestId('tab-train').click();
   await page.getByTestId('train-workouts').click();
-  await page.getByTestId('workout-menu').click(); await page.getByTestId('edit-workout').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Shooting day' }).getByTestId('workout-menu').click(); await page.getByTestId('edit-workout').click();
   await expect(page.getByTestId('builder-tree')).toContainText('Ballhandling');
   await expect(page.getByTestId('builder-tree')).not.toContainText('Two-ball');
 });
@@ -127,7 +129,7 @@ test('per-drill set size chip shows and edits; Add to schedule warns on overlap 
 
   await page.getByTestId('tab-train').click();
   await page.getByTestId('train-workouts').click();
-  await page.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Overlap test' }).getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(today);
   await page.getByTestId('sched-time').fill('17:30');
   await expect(page.getByTestId('overlap-warning')).toContainText('Overlaps Strength & conditioning');

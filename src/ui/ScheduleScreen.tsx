@@ -22,6 +22,8 @@ import { AddToScheduleSheet } from './AddToSchedule';
 import { Glyph } from './perf';
 import { spotState } from '../domain/court';
 import { useSettings } from './settingsHooks';
+import { ApexBadge, planNoteBody } from './PlanKit';
+import { isPlanRecordId } from '../db/planSeed';
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -293,7 +295,7 @@ function ActivityCard(props: { a: Activity; go: (r: string) => void; onDeleted: 
       </div>
       {open && (
         <>
-          {a.notes && <p className="muted act-notes">{a.notes}</p>}
+          {a.notes && <p className="muted act-notes">{isPlanRecordId(a.id) && <><ApexBadge /> </>}{isPlanRecordId(a.id) ? planNoteBody(a.notes) : a.notes}</p>}
           <div className="row-actions">
             <button type="button" className="secondary" onClick={() => setEdit(true)} data-testid="activity-edit">Edit / move</button>
             <button type="button" className="ghost" onClick={() => void setActivityStatus(db, a.id, a.status === 'skipped' ? 'planned' : 'skipped')}>{a.status === 'skipped' ? 'Unskip' : 'Skip'}</button>

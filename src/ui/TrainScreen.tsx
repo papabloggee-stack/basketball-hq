@@ -19,6 +19,8 @@ import {
 import { useDb } from './context';
 import { DisabledHint, EmptyState, Sheet, Toast } from './kit';
 import { resumeRoute, useTodayActivities, type TodayItem } from './homeData';
+import { ApexBadge, planNoteBody } from './PlanKit';
+import { isPlanRecordId } from '../db/planSeed';
 import { ActivityEditSheet, AddSheet, ScheduleScreen } from './ScheduleScreen';
 import { Archive, CalendarPlus, Check, Copy, Ellipsis, Pencil, Play, Plus, Trash2 } from './icons';
 import { AddToScheduleSheet } from './AddToSchedule';
@@ -122,9 +124,14 @@ function TodayTimeline({ go }: { go: (r: string) => void }) {
                           {activity.title}
                         </div>
                         <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
+                          {isPlanRecordId(activity.id) && activity.plannedStartMin === null ? 'Afternoon · ' : ''}
                           {activity.plannedDurationMin ? `${activity.plannedDurationMin} min` : 'Flexible'}
                           {workout ? ` · ${workout.doneTop}/${workout.topLevel.length} drills` : activity.steps?.length ? ` · ${activity.steps.filter((s) => s.done).length}/${activity.steps.length} steps` : ''}
+                          {isPlanRecordId(activity.id) && <> · <ApexBadge /></>}
                         </div>
+                        {isPlanRecordId(activity.id) && activity.notes && (
+                          <div className="plan-tl-note" data-testid="plan-tl-note">{planNoteBody(activity.notes)}</div>
+                        )}
                       </div>
                     </div>
 
@@ -302,6 +309,7 @@ function WorkoutsTab({ go }: { go: (r: string) => void }) {
                   <div style={{ minWidth: 0 }}>
                     <div className="row" style={{ gap: 6, minWidth: 0 }}>
                       <span style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
+                      {isPlanRecordId(t.id) && <ApexBadge />}
                       {hasDraft(workoutDraftKey(t.id)) && <span className="pill" data-testid="workout-draft-badge" style={{ fontSize: 11, padding: '2px 7px', color: 'var(--v3-accent-bright)', borderColor: 'var(--v3-accent-border)', flexShrink: 0 }}>Draft</span>}
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>
@@ -497,7 +505,7 @@ function DrillsTab() {
                   <CategoryIcon category={groupOf(d)} size={18} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
-                    <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>{meta}</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)' }}>{meta}{isPlanRecordId(d.id) && <> · <ApexBadge /></>}</div>
                   </div>
                 </div>
                 <button

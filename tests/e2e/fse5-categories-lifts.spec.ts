@@ -105,16 +105,16 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
   await page.getByTestId('builder-save').click();
 
   // Train → Workouts: one card per type, four different icons
-  await expect(page.getByTestId('workout-item')).toHaveCount(4);
-  await expect.poll(() => catsOf(page, 'workout-cat')).toEqual(['finishing', 'gym', 'handling', 'shooting']);
+  await expect(page.getByTestId('workout-item')).toHaveCount(24); // 4 created + 20 from the preloaded APEX plan
+  await expect.poll(async () => [...new Set(await catsOf(page, 'workout-cat'))].sort()).toEqual(['finishing', 'gym', 'handling', 'shooting']); // 4 created + 20 APEX plan templates
   const icons = await page.getByTestId('workout-cat').evaluateAll((els) => els.map((e) => e.querySelector('svg')!.innerHTML));
   expect(new Set(icons).size).toBe(4); // four different drawings, not one icon recoloured
   
   await page.evaluate(() => window.scrollTo(0, 0));
   await shot(page, '34-workout-categories');
   await page.getByTestId('filter-gym').click();
-  await expect(page.getByTestId('workout-item')).toHaveCount(1);
-  await expect(page.getByTestId('workout-item')).toContainText('Gym — legs & pull');
+  await expect(page.getByTestId('workout-item')).toHaveCount(4); // 1 created + 3 APEX gym templates;
+  await expect(page.getByTestId('workout-item').filter({ hasText: 'Gym — legs & pull' })).toHaveCount(1);
   await page.getByTestId('filter-all').click();
 
   // Home hero shows the icon of the workout it points at; the Today widget shows each workout's icon
@@ -133,7 +133,7 @@ test('four workout types with distinct icons on Train, Home, Schedule; faster bu
   // survives reload
   await page.reload();
   await go(page, '/train/workouts');
-  await expect(page.getByTestId('workout-item')).toHaveCount(4);
+  await expect(page.getByTestId('workout-item')).toHaveCount(24); // 4 created + 20 from the preloaded APEX plan
   // horizontal overflow check at 390 px on the builder
   await page.getByTestId('workout-item').filter({ hasText: 'Gym — legs & pull' }).getByTestId('workout-menu').click(); await page.getByTestId('edit-workout').click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

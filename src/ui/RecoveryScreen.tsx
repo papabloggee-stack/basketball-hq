@@ -18,6 +18,7 @@ import { useDb } from './context';
 import { Share2 } from './icons';
 import { TimeInput24, Toast } from './kit';
 import { DayNav, RatingPicker, TextShareSheet } from './WellbeingKit';
+import { PlanSleepCard } from './PlanKit';
 
 type Tab = 'log' | 'week';
 
@@ -301,6 +302,7 @@ function RecoveryLog(props: { date: string; setDate: (d: string) => void }) {
           testId="sleep-delete-toast"
         />
       )}
+      <PlanSleepCard date={date} />
       <RoutineCard date={date} />
       <TargetsCard />
     </>

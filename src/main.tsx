@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { openAppDb } from './db/db';
 import { NewerDatabaseError } from './db/errors';
 import { seedDefaults } from './db/repo/vocab';
+import { seedTrainingPlan } from './db/planSeed';
 import { requestPersistentStorage } from './db/persist';
 import { App } from './ui/App';
 
@@ -20,6 +21,8 @@ async function boot() {
   try {
     const db = await openAppDb();
     await seedDefaults(db);
+    // Preloaded APEX plan (Jan 2–10, 2027): once, insert-only. A failure here must never block the app.
+    try { await seedTrainingPlan(db); } catch (e) { console.error('Plan seed failed', e); }
     void requestPersistentStorage();
     root.render(
       <StrictMode>

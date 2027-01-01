@@ -52,10 +52,10 @@ test('screenshot pass of main screens', async ({ page }) => {
   await page.getByTestId('sheet-close').click();
   await page.getByTestId('builder-save').click();
   await shot(page, '04-train-workouts');
-  await page.getByTestId('workout-menu').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Individual shooting' }).getByTestId('workout-menu').click();
   await shot(page, '27-train-workout-menu');
   await page.getByTestId('sheet-close').click();
-  await page.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Individual shooting' }).getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(today());
   await page.getByTestId('sched-time').fill('16:00');
   await shot(page, '05-add-to-schedule-sheet');
@@ -64,7 +64,7 @@ test('screenshot pass of main screens', async ({ page }) => {
   await shot(page, '28-train-after-add-toast');
   await page.waitForTimeout(200);
   // second, overlapping add to show the non-blocking warning
-  await page.getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Individual shooting' }).getByTestId('workout-menu').click(); await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(today());
   await page.getByTestId('sched-time').fill('16:15');
   await expect(page.getByTestId('overlap-warning')).toBeVisible();

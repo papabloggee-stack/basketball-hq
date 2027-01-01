@@ -16,6 +16,7 @@ import { useDb } from './context';
 import { Share2 } from './icons';
 import { TimeInput24, Toast } from './kit';
 import { DayNav, TextShareSheet } from './WellbeingKit';
+import { PlanMealsCard, PlanWaterNote } from './PlanKit';
 
 function nowHhmm(): string {
   const d = new Date();
@@ -203,6 +204,8 @@ function FuelDayView(props: { date: string; setDate: (d: string) => void; data: 
       )}
       <WaterCard date={date} water={day?.water ?? null} />
 
+      <PlanMealsCard date={date} />
+      <PlanWaterNote date={date} />
       <div className="card" data-testid="fuel-day-meals">
         <div className="card-head"><span className="overline">Meals · {shortDate(date)}</span><span className="chip">{day?.mealCount ?? 0}</span></div>
         {day && day.mealCount > 0 && <p className="meta">First {day.firstMeal} · last {day.lastMeal}{day.eatingWindowMin !== null ? ` · eating window ${fmtDuration(day.eatingWindowMin)}` : ''}{day.trainingDay ? ' · training day' : ''}</p>}

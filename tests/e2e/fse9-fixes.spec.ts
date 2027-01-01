@@ -41,13 +41,13 @@ test('FSE-9 all 8 phone fixes verified end-to-end with 390px screenshots', async
   await page.getByTestId('drill-create-submit').click();
   await waitSaved(page);
 
-  await expect(page.locator('[data-testid^="drill-row-"]')).toHaveCount(3);
+  await expect(page.locator('[data-testid^="drill-row-"]')).toHaveCount(67); // 3 created + 64 from the preloaded APEX plan
 
   // --- Point 4: Delete drill via ⋯ overflow menu ---
   await page.locator('[data-testid^="drill-row-"]').filter({ hasText: 'Accidental drill' }).locator('[data-testid^="drill-menu-"]').click();
   await page.getByTestId('drill-action-delete').click();
   await waitSaved(page);
-  await expect(page.locator('[data-testid^="drill-row-"]')).toHaveCount(2);
+  await expect(page.locator('[data-testid^="drill-row-"]')).toHaveCount(66); // 2 created + 64 from the preloaded APEX plan
 
   // Open Edit drill sheet to check "Ball handling" is not truncated
   await page.locator('[data-testid^="drill-row-"]').filter({ hasText: 'Two-ball pound' }).locator('[data-testid^="drill-menu-"]').click();

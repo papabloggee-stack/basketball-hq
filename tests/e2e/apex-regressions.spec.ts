@@ -47,7 +47,7 @@ test('APEX review regressions: all 11 items verified end-to-end', async ({ page 
 
   // APEX #2: Schedule long-titled workout today and verify timeline "..." options button is not clipped
   await go(page, '/train/workouts');
-  await page.getByTestId('workout-menu').click();
+  await page.getByTestId('workout-item').filter({ hasText: 'Guard Shooting & Finishing' }).getByTestId('workout-menu').click();
   await page.getByTestId('schedule-workout').click();
   await page.getByTestId('sched-date').fill(today);
   await page.getByTestId('sched-time').fill('16:00');
