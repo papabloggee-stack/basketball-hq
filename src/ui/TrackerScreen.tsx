@@ -6,6 +6,7 @@ import { aggregate, formatPct, isSmallSample } from '../domain/stats';
 import { CATEGORY_LABEL, type ShotCategory, type ShotEntry, type ShotLocation, type ShotType } from '../domain/types';
 import { kindOf, type DrillEntry, type Workout } from '../domain/workouts';
 import { LiftTracker } from './LiftTracker';
+import { CheckoffTracker } from './CheckoffTracker';
 import { validateCounts } from '../domain/validation';
 import { friendlyMessage } from '../db/errors';
 import { type ShotKey } from '../db/repo/shots';
@@ -14,7 +15,7 @@ import { pickAfterIndex } from '../domain/resume';
 import { setDrillCompleted, setDrillEntrySetSize, workoutTables } from '../db/repo/workouts';
 import { createTapQueue } from '../db/tapQueue';
 import { useDb } from './context';
-import { liveLeaves, routeForEntry } from './homeData';
+import { isCheckoff, liveLeaves, routeForEntry } from './homeData';
 import { Check, ListChecks, MapPin, Pencil, RefreshCw, Share2, Sun, Undo2, ChevronRight } from './icons';
 import { SetSizePicker, Sheet, Toast } from './kit';
 import { typesFor } from './LogScreen';
@@ -41,13 +42,14 @@ const PX = 3.5; // court units (2/ft) -> PIXEL viewBox px (7/ft)
  */
 type TrackerProps = { drillEntryId?: string; date: string; setDate: (d: string) => void; go?: (route: string, replace?: boolean) => void; onShareWorkout?: (workoutId: string) => void };
 
-/** Route #/track[/<drillEntryId>]: the set logger for a gym lift (FSE-5), else the shooting tracker. */
+/** Route #/track[/<drillEntryId>]: the set logger for a gym lift (FSE-5), a checklist for check-off drills, else the shooting tracker. */
 export function TrackerScreen(props: TrackerProps) {
   const db = useDb();
   const id = props.drillEntryId;
   const res = useLiveQuery(async () => ({ id, e: id ? ((await workoutTables(db).entries.get(id)) as DrillEntry | undefined) : undefined }), [id]);
   if (id && (!res || res.id !== id)) return <p className="meta screen" data-testid="tracker-loading">Loading…</p>;
   if (res?.e && kindOf(res.e) === 'lift') return <LiftTracker drillEntryId={id!} go={props.go} onShareWorkout={props.onShareWorkout} />;
+  if (res?.e && isCheckoff(res.e)) return <CheckoffTracker key={id} drillEntryId={id!} go={props.go} />;
   return <ShotTracker {...props} />;
 }
 

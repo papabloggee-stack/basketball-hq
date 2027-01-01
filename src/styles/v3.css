@@ -1026,3 +1026,13 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
 .plan-time { flex: none; min-width: 48px; font-size: 13px; padding-top: 1px; }
 .plan-text { display: block; white-space: normal; overflow-wrap: anywhere; }
 .plan-water { margin: -4px 2px 8px; line-height: 1.45; }
+
+/* Check-off step of the workout tracker */
+.checkoff-notes { margin: 12px 0; color: var(--v3-text-secondary, #bbb); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.checkoff-current { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; font-weight: 600; }
+.checkoff-row { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--color-border-subtle); }
+.checkoff-row:last-child { border-bottom: 0; }
+.checkoff-state { width: var(--size-hit-min); flex: none; display: grid; place-items: center; color: var(--v3-success-text, #7bd88f); }
+.checkoff-open { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; background: transparent; border: 0; color: var(--color-text-primary); text-align: left; overflow-wrap: anywhere; }
+.checkoff-next { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.checkoff-next span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

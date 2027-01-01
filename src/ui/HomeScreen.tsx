@@ -15,7 +15,7 @@ import type { Meal, SleepLog, WaterLog } from '../domain/wellbeing';
 import { saveFocusGoals, v3Tables } from '../db/repo/v3';
 import { wellbeingTables } from '../db/repo/wellbeing';
 import { useDb } from './context';
-import { resumeRoute, useNextActivity, useTodayActivities } from './homeData';
+import { pickLaterToday, resumeRoute, useNextActivity, useTodayActivities } from './homeData';
 import { Check, ChevronRight, Pencil, Play, Target } from './icons';
 import { Sheet } from './kit';
 
@@ -33,6 +33,27 @@ function todayEyebrow(dateStr: string): string {
 export function HomeScreen(props: { go: (route: string) => void; openLog?: () => void }) {
   const db = useDb();
   const today = todayLocal();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      const d = new Date();
+      setNow(d);
+      // All scheduled items start on a whole minute.
+      timer = setTimeout(refresh, 60_000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 20);
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
   const todayItems = useTodayActivities(today);
   const nextUp = useNextActivity();
   const [trendMetric, setTrendMetric] = useState<GameTrendMetric>('tov20');
@@ -74,7 +95,8 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
   // Main session for Today's Plan Hero
   const workoutItems = (todayItems ?? []).filter((item) => item.workout !== null);
   const activeWorkoutItem = workoutItems.find((item) => item.workout && item.workout.doneTop < item.workout.topLevel.length) ?? workoutItems[0] ?? null;
-  const secondaryToday = (todayItems ?? []).find((item) => item.activity.id !== activeWorkoutItem?.activity.id);
+  const secondaryToday = pickLaterToday(todayItems ?? [], new Date(Math.max(now.getTime(), Date.now())), activeWorkoutItem?.activity.id);
+  const gameLater = pickLaterToday(todayItems ?? [], new Date(Math.max(now.getTime(), Date.now())), scheduledGameToday?.activity.id);
 
   // Rotating Trend Card (Last 5 games vs prev 5)
   const { lastN, prevN, lastAgg, prevAgg } = splitRecentGames(games ?? [], 5);
@@ -185,9 +207,9 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
               </button>
               <div className="row between" style={{ fontSize: 12.5, color: 'var(--v3-text-tertiary)', paddingTop: 2 }}>
                 <span>
-                  {activeWorkoutItem
-                    ? `Later today: ${activeWorkoutItem.activity.title}`
-                    : 'Log stats right after the buzzer'}
+                  {gameLater
+                    ? `Later today: ${gameLater.activity.title} · ${minutesToHhmm(gameLater.activity.plannedStartMin!)}`
+                    : 'Nothing else today'}
                 </span>
                 <button
                   type="button"
@@ -245,9 +267,7 @@ export function HomeScreen(props: { go: (route: string) => void; openLog?: () =>
                 <span>
                   {secondaryToday
                     ? `Later today: ${secondaryToday.activity.title}${secondaryToday.activity.plannedStartMin != null ? ` · ${minutesToHhmm(secondaryToday.activity.plannedStartMin)}` : ''}`
-                    : nextUp && nextUp.date !== today
-                      ? `Next: ${nextUp.title} · ${shortDate(nextUp.date)}`
-                      : 'All planned items visible in Train'}
+                    : 'Nothing else today'}
                 </span>
                 <button
                   type="button"

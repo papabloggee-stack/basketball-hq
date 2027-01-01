@@ -531,7 +531,7 @@ export function WorkoutInstance(props: { workoutId: string; go: (r: string) => v
   );
 }
 
-function StatInputs(props: { entry: DrillEntry }) {
+export function StatInputs(props: { entry: DrillEntry }) {
   const db = useDb();
   const [draft, setDraft] = useState<Partial<Record<StatField, string>>>({});
   const [err, setErr] = useState<string | null>(null);

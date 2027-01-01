@@ -92,12 +92,18 @@ export function pickHero(list: WorkoutProgress[]): WorkoutProgress | null {
   return open.find((w) => w.started && w.next) ?? open.find((w) => w.next) ?? null;
 }
 
-/** Where "Resume / Start" should go: the tracker for a shooting drill or a gym lift (set logger), else Schedule. */
+/** A drill that is ticked done rather than logged as shots or lifts. */
+export function isCheckoff(e: DrillEntry): boolean {
+  return !e.defaultCategory && kindOf(e) !== 'lift';
+}
+
+/** Where "Resume / Start" should go: the workout tracker (shots, lift sets or a check-off step). */
 export function routeForEntry(e: DrillEntry | null | undefined): string {
-  return e && (e.defaultCategory || kindOf(e) === 'lift') ? `/track/${e.id}` : `/schedule`;
+  return e ? `/track/${e.id}` : `/schedule`;
 }
 export function resumeRoute(w: WorkoutProgress): string {
-  return routeForEntry(w.next?.entry);
+  // A finished session opens its first drill for review.
+  return routeForEntry(w.next?.entry ?? liveLeaves(w.entries)[0]);
 }
 
 export function useNextActivity(): Activity | null | undefined {
@@ -140,4 +146,16 @@ export function useTodayActivities(date = todayLocal()): TodayItem[] | undefined
     }
     return out;
   }, [date]);
+}
+
+/** Next pending timed item today that starts after the current time. */
+export function pickLaterToday(items: readonly TodayItem[], now: Date, excludeId?: string): TodayItem | null {
+  const date = todayLocal(now);
+  const min = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 + now.getMilliseconds() / 60000;
+  const upcoming = items.filter(({ activity: a, workout: w }) =>
+    !a.deletedAt && a.date === date && a.status === 'planned' && a.id !== excludeId &&
+    a.plannedStartMin != null && a.plannedStartMin > min &&
+    !(w && w.topLevel.length > 0 && w.doneTop >= w.topLevel.length));
+  upcoming.sort((a, b) => a.activity.plannedStartMin! - b.activity.plannedStartMin! || a.activity.sortOrder - b.activity.sortOrder);
+  return upcoming[0] ?? null;
 }
